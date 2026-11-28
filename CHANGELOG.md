@@ -1,5 +1,19 @@
 # Unreleased — HiCar only
 
+- **Wired: the port in car-info is the nearby control channel, not DMSDP.** The 21:23 log carried the
+  cable all the way — NTB parameters read, tunnel up, first block from the phone, ARP answered, and
+  the phone dialling — and then refused it: `DMSDP: network connection from 192.168.66.28 before
+  authentication; refused`. On the cable the phone's first TCP connection *is* the nearby channel
+  (channel 6): it asks there for the authentication socket (business 19), runs HiChain over that, and
+  then asks for DMSDP (business 20) — no Bluetooth at all (`ControlLink` in OpenHC). `HiCarCableControl`
+  now serves that port: connectId first, the Bluetooth parameter answers, a fresh TCP listener whose
+  port goes back for business 19, the entry port for business 20 once a key exists (held until then
+  and written from the authentication thread), and a refusal for anything else. The authentication
+  socket is served by the same state machine as the Bluetooth business channel, and the DMSDP
+  endpoints no longer bind that port on the cable. Nine tests. **Unverified on the car**: whether the
+  phone accepts encryption off on the cable (it does on Bluetooth; OpenHC echoes the phone's request
+  and encrypts with key material this repository does not have) — an encrypted frame would be logged
+  as such, not guessed at.
 - **Wired: the whole cable path is now a port of OpenHC, not a patch per log.** Nine real differences were
   ported together: the VpnService is **bound** rather than started (Android 8+ refuses a background
   `startService`, and a head unit is in the background most of the time) and its TUN is limited to this

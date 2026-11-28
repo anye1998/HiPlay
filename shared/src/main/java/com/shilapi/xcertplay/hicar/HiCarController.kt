@@ -280,6 +280,12 @@ class HiCarController(
     /** The DMSDP listeners bound to the tunnel's address, when the cable is carrying the session. */
     private var wiredEndpoints: HiCarDmsdpEndpoints? = null
 
+    /** The nearby handshake of the cable's control channel; null while no phone is connected to it. */
+    @Volatile private var cableControl: HiCarCableControl? = null
+
+    /** The listener on the port the car-info block named. Kept so a cable going down closes it. */
+    private var cableControlListener: java.net.ServerSocket? = null
+
     /** Dials a known phone when its Bluetooth link comes up; owned by the run, not the round. */
     private var redial: HiCarAutoReconnect? = null
 
@@ -964,6 +970,8 @@ class HiCarController(
                 HiCarTransportAction.StopWired -> {
                     runCatching { wiredEndpoints?.close() }
                     wiredEndpoints = null
+                    runCatching { cableControlListener?.close() }
+                    cableControlListener = null
                 }
                 HiCarTransportAction.ResumeWireless -> {
                     if (!running.get()) return
@@ -1295,13 +1303,140 @@ class HiCarController(
             bindAddress = address,
             anyPeerOnSubnet = true,
             servesWifiFollowUp = false,
+            servesNetworkPort = false,
         )
         wiredEndpoints = endpoints
         endpoints.start()
+        startCableControl(address)
         onLog(
             "wired: DMSDP bound to $address; phone address " +
                 (wired?.phoneAddress ?: "not announced yet"),
         )
+    }
+
+    /**
+     * Serves the port the car-info block named as what it is on the cable: the nearby control channel.
+     *
+     * A wireless session runs this handshake on 0xFE35 and only dials TCP for DMSDP. A wired one has
+     * no Bluetooth at all — the phone's first TCP connection *is* the control channel (channel 6), and
+     * it asks there for the authentication socket and then for DMSDP (`ControlLink` in OpenHC). Until
+     * this existed that port was a DMSDP listener, which refused the phone for being unauthenticated.
+     */
+    private fun startCableControl(address: String) {
+        runCatching { cableControlListener?.close() }
+        val server = try {
+            openListener(address, config.controlPort)
+        } catch (failure: IOException) {
+            onLog("cable: cannot bind the control port ${config.controlPort} on $address (${failure.javaClass.simpleName})")
+            return
+        }
+        cableControlListener = server
+        sockets.add(server)
+        Thread({
+            while (running.get()) {
+                val socket = try {
+                    server.accept()
+                } catch (failure: IOException) {
+                    if (running.get()) onLog("cable: control listener closed (${failure.javaClass.simpleName})")
+                    return@Thread
+                }
+                if (!running.get()) {
+                    closeQuietly(socket)
+                    return@Thread
+                }
+                sockets.add(socket)
+                connections.incrementAndGet()
+                Thread({ serveCableControl(socket) }, "hicar-cable-control").apply { isDaemon = true }.start()
+            }
+        }, "hicar-cable-accept").apply { isDaemon = true }.start()
+        onLog("cable: the control channel is listening on $address:${config.controlPort} (channel 6)")
+    }
+
+    private fun serveCableControl(socket: java.net.Socket) {
+        val peer = runCatching { socket.inetAddress?.hostAddress }.getOrNull() ?: "unknown"
+        try {
+            socket.tcpNoDelay = true
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+            // One writer at a time: the reader and the authentication thread both answer on this socket.
+            val writes = Any()
+            val write: (ByteArray) -> Unit = { bytes ->
+                synchronized(writes) {
+                    output.write(bytes)
+                    output.flush()
+                }
+            }
+            val control = HiCarCableControl(
+                deviceId = config.localIdentity.toByteArray(Charsets.US_ASCII),
+                bluetoothAddress = config.bluetoothAddress,
+                openAuthenticationPort = ::openCableAuthenticationPort,
+                entryPort = { if (liveKey != null) config.controlPort + 1 else null },
+                send = write,
+                onLog = onLog,
+            )
+            cableControl = control
+            // The responder speaks first: the connectId frame, before the phone asks for anything.
+            write(control.greeting())
+            onLog("cable: control channel connected (peer $peer); connectId sent")
+            val buffer = ByteArray(4096)
+            while (running.get()) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                for (reply in control.feed(buffer, read)) write(reply)
+            }
+        } catch (failure: HiCarWireException) {
+            onLog("cable: protocol stopped (${failure.message})")
+        } catch (failure: IOException) {
+            onLog("cable: control channel closed (${failure.javaClass.simpleName})")
+        } finally {
+            cableControl = null
+            closeQuietly(socket)
+            sockets.remove(socket)
+        }
+    }
+
+    /**
+     * Opens the TCP socket HiChain runs over on the cable, and returns its port.
+     *
+     * Business 19. On Bluetooth this is the 0xFE36 RFCOMM channel; on the cable it is a fresh
+     * listener whose port goes back in the create-socket answer. The connection is served by the same
+     * state machine as the Bluetooth business channel ([serveStreams]).
+     */
+    private fun openCableAuthenticationPort(): Int? {
+        val address = wired?.hostAddress ?: return null
+        val server = try {
+            openListener(address, 0)
+        } catch (failure: IOException) {
+            onLog("cable: cannot open the authentication port on $address (${failure.javaClass.simpleName})")
+            return null
+        }
+        sockets.add(server)
+        val port = server.localPort
+        Thread({
+            try {
+                val socket = server.accept()
+                val peer = runCatching { socket.inetAddress?.hostAddress }.getOrNull() ?: "unknown"
+                if (!running.get()) {
+                    closeQuietly(socket)
+                    return@Thread
+                }
+                sockets.add(socket)
+                connections.incrementAndGet()
+                socket.tcpNoDelay = true
+                try {
+                    serveStreams(socket.getInputStream(), socket.getOutputStream(), peer, control = false, round = generation, cable = true)
+                } finally {
+                    closeQuietly(socket)
+                    sockets.remove(socket)
+                }
+            } catch (failure: IOException) {
+                if (running.get()) onLog("cable: authentication port closed (${failure.javaClass.simpleName})")
+            } finally {
+                closeQuietly(server)
+                sockets.remove(server)
+            }
+        }, "hicar-cable-auth").apply { isDaemon = true }.start()
+        return port
     }
 
     /** Creates the decoder now so the display service can be announced before the phone asks. */
@@ -1693,6 +1828,32 @@ class HiCarController(
         // the first hard evidence the discovery stage worked, and which phone it was matters when the
         // car is bonded to more than one.
         val peer = runCatching { socket.remoteDevice?.address }.getOrNull() ?: "unknown"
+        try {
+            serveStreams(socket.inputStream, socket.outputStream, peer, control, round, cable = false)
+        } catch (failure: IOException) {
+            onLog("HiCar channel closed: ${failure.javaClass.simpleName}")
+        } finally {
+            closeQuietly(socket)
+            sockets.remove(socket)
+        }
+    }
+
+    /**
+     * One Bluetooth channel, or the cable's authentication socket: the same protocol state machine
+     * over any pair of streams.
+     *
+     * [cable] only changes what happens once HiChain has produced a key: on Bluetooth the access
+     * point opens and the phone is remembered by its address; on the cable the port was asked for
+     * before the key existed, so that held answer is what gets flushed instead.
+     */
+    private fun serveStreams(
+        input: InputStream,
+        output: OutputStream,
+        peer: String,
+        control: Boolean,
+        round: Int,
+        cable: Boolean,
+    ) {
         onLog("HiCar ${if (control) "control" else "business"} channel connected (peer $peer)")
         if (!control) report(HiCarStatus.Authenticating)
         val negotiator = HiCarChannelNegotiator(
@@ -1724,8 +1885,6 @@ class HiCarController(
         var announced = false
         val decoder = HiCarFrameDecoder()
         try {
-            val input: InputStream = socket.inputStream
-            val output: OutputStream = socket.outputStream
             val buffer = ByteArray(4096)
             while (running.get() && generation == round) {
                 val read = input.read(buffer)
@@ -1761,20 +1920,22 @@ class HiCarController(
                             // authenticator wipes its copy with the session.
                             liveKey = key.copyOf()
                             liveNetwork?.authenticated = true
-                            // The phone is through the handshake on this access point, so the
-                            // channel that carried it is worth remembering; a group that never got
-                            // this far is forgotten when the round ends.
                             hotspot?.onLinkConfirmed()
-                            // A phone that got this far is the only kind worth dialling later: an
-                            // address seen on a failed attempt may be a phone that never completed.
-                            HiCarPhoneRegistry.remember(appContext, peer)
-                            onLog(
-                                "HiChain finished: ${key.size}-byte session key; opening the access " +
-                                    "point now, because that is what the phone asks for next",
-                            )
-                            // The phone's next message is the Wi-Fi negotiation. Opening the group
-                            // after the handshake keeps the radio free until a phone is really there.
-                            requestNetwork()
+                            if (!cable) {
+                                HiCarPhoneRegistry.remember(appContext, peer)
+                                onLog(
+                                    "HiChain finished: ${key.size}-byte session key; opening the access " +
+                                        "point now, because that is what the phone asks for next",
+                                )
+                                // The phone's next message is the Wi-Fi negotiation. Opening the group
+                                // after the handshake keeps the radio free until a phone is really there.
+                                requestNetwork()
+                            } else {
+                                // On the cable the phone asked for the DMSDP socket before it had a
+                                // key, and that answer was held: this is what releases it.
+                                onLog("HiChain finished over the cable: ${key.size}-byte session key")
+                                cableControl?.onSessionKey()
+                            }
                         }
                         continue
                     }
@@ -1853,8 +2014,6 @@ class HiCarController(
         } finally {
             session?.close()
             authenticator.close()
-            closeQuietly(socket)
-            sockets.remove(socket)
             // A channel closing is not the round ending.
             //
             // The phone releases both RFCOMM channels as soon as it has authenticated and moved to

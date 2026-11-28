@@ -71,6 +71,14 @@ internal class HiCarDmsdpEndpoints(
      * I join" is none. Leaving the port silent keeps a stale credential string from being handed out.
      */
     private val servesWifiFollowUp: Boolean = true,
+    /**
+     * Whether to bind `controlPort` at all.
+     *
+     * False on the cable: that port is the nearby control channel there (`HiCarCableControl`), on
+     * which the phone asks for the authentication and DMSDP sockets. Binding it here would refuse
+     * the phone's first connection for being unauthenticated — the 21:23 log, exactly.
+     */
+    private val servesNetworkPort: Boolean = true,
 ) : Closeable {
 
     /** Audio and microphone live only as long as one control connection. */
@@ -87,12 +95,16 @@ internal class HiCarDmsdpEndpoints(
     val entryPort: Int get() = offer.controlPort + 1
 
     fun start() {
-        listen(offer.controlPort, "network") { socket, input, output -> serveNetwork(socket, input, output) }
+        if (servesNetworkPort) {
+            listen(offer.controlPort, "network") { socket, input, output -> serveNetwork(socket, input, output) }
+        }
         listen(entryPort, "entry") { _, input, output -> serveEntry(input, output) }
         listen(offer.controlPort + 2, "control") { socket, input, output -> serveControl(socket, input, output) }
         onLog(
-            "DMSDP: listening on $bindAddress ports ${offer.controlPort}, $entryPort, " +
-                "${offer.controlPort + 2} (network, entry, control)" +
+            "DMSDP: listening on $bindAddress ports " +
+                (if (servesNetworkPort) "${offer.controlPort}, " else "") +
+                "$entryPort, ${offer.controlPort + 2} " +
+                (if (servesNetworkPort) "(network, entry, control)" else "(entry, control; the control port is the nearby channel)") +
                 if (anyPeerOnSubnet) "; peers accepted from the whole ${subnetOf(bindAddress)}/24" else "",
         )
     }

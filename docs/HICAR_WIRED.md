@@ -231,3 +231,45 @@ wired: no tunnel, so the cable carries nothing
 
 帧格式、ARP 规则、TUN 关闭顺序与 91 字节车机信息的字段布局来自 GGBondLab/OpenHC 0.2.0
 （`platform/net/*`、`platform/usb/*`，GPL-3.0-only）。本项目同为 GPL-3.0，移植保留来源说明。
+
+### 四点八、21:23 那份日志：线通了、手机拨进来了，被我们自己的监听拒绝
+
+第四份日志（`hicar-log-20261128-212309`）证明前两节的移植是对的：
+
+```
+wired: NTB formats 0x3, in max 16384, out max 3568 ...
+VPN: tunnel at 192.168.66.227/24, mtu 1500; only this app and only that subnet
+wired: carrying packets at 192.168.66.227/24; the phone should dial 192.168.66.227:4005
+wired: first block from phone 190 bytes
+wired: first arp reply 192.168.66.28
+DMSDP: network connection from 192.168.66.28 before authentication; refused
+```
+
+隧道、ARP、NTB 收发、手机拨号——全部通了。最后一行才是失败点，而且是我们自己拒绝的。
+
+根因在 OpenHC 的 `ControlLink.kt` 第一段注释：
+
+> 有线：控制监听开在 carInfo 里的端口（通道 6），手机在控制通道上请求业务 19 做认证。
+> 无线的 WiFi 阶段：……认证已经在蓝牙上做完，会话密钥直接交给编排器。
+
+也就是说：**有线时 car-info 里的端口不是 DMSDP 端口，而是 nearby 控制通道**。手机连上后在这条 TCP 上跑
+整套 nearby 握手，请求业务 19（认证）→ 车机新开一个 TCP 口 → HiChain 在那条 TCP 上跑 → 再请求
+业务 20（DMSDP）→ 车机回入口端口。全程不走蓝牙。我们的代码沿用了无线模型（蓝牙做 nearby、TCP 端口
+直接是 DMSDP），于是 4005 上是 `HiCarDmsdpEndpoints`，未认证即拒绝——手机一拨就撞墙，随即放弃并
+退回普通模式（日志里紧跟的 `device detached`）。
+
+已移植（`HiCarCableControl`，照 `NearbySession` 的 USB 分支，9 个单测）：
+
+1. 连接建立后车机**先发** connectId 帧（kind 0 / TLV 15，6 位十进制）；
+2. kind 0：版本、摘要、加密开关照蓝牙那套应答（`HiCarChannelNegotiator`：版本 2、本机 deviceId、加密 0）；
+   TLV 7（手机要车机蓝牙地址）回 TLV 8；
+3. kind 2 / 4 的 TLV 3（建 socket）：业务 19 → 新开 TCP 监听并回端口；业务 20 → 回入口端口 4006，
+   **没拿到密钥前先把请求扣住**，密钥一到由认证线程直接写回（读线程此刻正阻塞等手机，不能靠它）；
+   不含 TCP 的协议、未知业务、开不出端口 → 回状态 1 / 端口 0；
+4. 认证端口收到的连接交给与蓝牙业务通道**同一个**状态机（`serveStreams`，`cable = true`）；
+5. 线路模式下 `HiCarDmsdpEndpoints` 不再绑定 4005（`servesNetworkPort = false`），只绑 4006/4007。
+
+**仍是未验证**：① 手机在线上是否接受「加密关」的应答——蓝牙上它接受，线上 OpenHC 是回显手机请求
+并真加密（需要身份资产里的 nearby 密钥，本仓库没有）；若手机坚持加密，日志会出现
+`cable: an encrypted control frame arrived`，那时需要把密钥材料补进来。② HiChain 在 TCP 上跑完后，
+手机是否直接拨 4006/4007。
