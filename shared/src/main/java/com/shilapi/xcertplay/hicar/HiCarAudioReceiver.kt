@@ -43,6 +43,15 @@ internal class HiCarAudioReceiver(
     val port: Int get() = socket.localPort
     val ready: Boolean get() = !closed && sink.ready
 
+    /**
+     * True once the phone has named the port it sends from.
+     *
+     * Reported in the heartbeat because "the phone never opened the speaker at all" and "the speaker
+     * opened but nothing arrives" look identical from the driver's seat, and the two have nothing in
+     * common to investigate.
+     */
+    val streamingNow: Boolean get() = !closed && streaming
+
     init {
         socket.soTimeout = RECEIVE_TIMEOUT_MILLIS
         Thread({ receive() }, "hicar-audio-udp").also {
@@ -200,14 +209,18 @@ internal class HiCarSpeakerControl(
                     replies.add(
                         request(
                             "SETUP",
+                            // RTCP is refused with `--1`: the phone checks it is negative before it
+                            // builds a sender, and any other value fails the setup outright.
                             "Transport" to "RTP/AVP/UDP;unicast;client_port=${receiver.port}--1",
                             "Simple" to "1",
                             "CryptoVer" to "1",
                             "CryptoAbility" to "222",
                             "CryptoAlg" to "aes128-ctr",
                             "Fillp" to "0",
-                            "TCP" to "0",
-                            "Codec" to "0",
+                            // 1 is AAC (0 is PCM). The phone sends what 2102 announced, but the header
+                            // has to agree with it: the reference sends the declared codec here, and
+                            // saying PCM while decoding AAC is a mismatch waiting to bite.
+                            "Codec" to "1",
                         ),
                     )
                     setupSequence = sequence

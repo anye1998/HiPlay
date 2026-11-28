@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **Audio: the bus split is announced in the keys this phone reads.** Navigation and music were back to
+  one stream. The speaker announcement carried the policy in numeric fields (`1000`/`1001`/`1002`
+  inside `extendInfo`), which is how Huawei's guide spells it; this phone does not read them. The
+  reference sends `MultiAudioBusCap`/`MultiAudioBusPolicy` as *strings* beside an otherwise fixed key
+  set (`codecs`, `currentVolume`, `extendInfo`, `profiles`, `soundEffect`), so the announcement now
+  matches that byte for byte, and `2003`/`2004`/`2005` are empty strings as the reference has them.
+  `SETUP` also declared `Codec: 0` (PCM) while 2102 and the decoder say AAC; it is `1` now, and UDP no
+  longer sends a `TCP: 0` header. The session heartbeat gained `audio=off|offered|playing`, because
+  "nothing is heard" and "the phone never opened the speaker" were indistinguishable in a report.
+  See docs/HICAR_AUDIO.md.
 - **The HiCar desktop is no longer drawn for an 800×480 screen.** On the cable everything came back
   roughly three times the size of the car's own controls: the display service announced `800×480` at
   density `1.0`, and `his_video_formats` declared `160 × width / 800` (384 dpi at 1920), so the phone

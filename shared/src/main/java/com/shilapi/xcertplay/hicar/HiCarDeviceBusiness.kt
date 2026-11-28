@@ -236,24 +236,24 @@ internal class HiCarDeviceBusiness(
             )
         }
         if (bits and MASK_SPEAKER != 0L && !speakerAnnounced && speakerReady()) {
-            // The property numbers are the SDK's, read out of `HwDMSDPDevice`: 2003 sample rates,
-            // 2004 sample formats, 2005 channel counts, and 2102 an `AudioProfile` serialised as
-            // JSON. `AudioCapabilities.toString()` in the SDK builds
-            // `{"profiles":…,"extendInfo":{…}}`, which is where Huawei's guide puts the audio-bus
-            // split - keys 1000 capable, 1001 policy, 1002 policy version, recommended 8:4096:1.
-            //
-            // Sending those three at the top level of `properties` did nothing: 1500 datagrams still
-            // arrived on one SSRC. They belong inside 2102, because that is the value the phone
-            // parses as audio capabilities.
+            // The shape below is the one `DmsdpConfig.audioProfile` in OpenHC sends, and it is
+            // verified there on real phones: `codecs`/`profiles` empty means "use the default AAC",
+            // and the bus split lives in `extendInfo` under the two *named* keys. The first version
+            // here put the policy in numeric fields (1000/1001/1002) that read like Huawei's guide;
+            // this phone does not read them, so it kept navigation and music mixed into one stream
+            // (reported 2026-11-28, "音乐跟导航没有分声道"). `currentVolume` and `soundEffect` are
+            // sent as-is because the reference does, on the rule that the key set must not change.
             val capabilities = JSONObject()
-                .put("profiles", JSONArray())
+                .put("codecs", JSONArray())
+                .put("currentVolume", JSONObject().put("a", false))
                 .put(
                     "extendInfo",
                     JSONObject()
-                        .put("1000", "true")
-                        .put("1001", "8:4096:1")
-                        .put("1002", "1.0"),
+                        .put("MultiAudioBusCap", "true")
+                        .put("MultiAudioBusPolicy", "8:4096:1"),
                 )
+                .put("profiles", JSONArray())
+                .put("soundEffect", 0)
             replies.add(
                 packet(
                     HiCarCodes.DMSDP_COMMAND_SERVICE_ANNOUNCE,
@@ -261,15 +261,18 @@ internal class HiCarDeviceBusiness(
                         SPEAKER_SERVICE_ID,
                         4,
                         JSONObject()
-                            .put("2003", "48000,44100")
-                            .put("2004", "1")
-                            .put("2005", "12")
+                            // The reference sends these three empty. Ours carried sample-rate and
+                            // channel lists; everything the phone acts on is in 2102, so a value here
+                            // is at best ignored and at worst read as a format it cannot use.
+                            .put("2003", "")
+                            .put("2004", "")
+                            .put("2005", "")
                             .put("2102", capabilities.toString()),
                     ),
                 ),
             )
             speakerAnnounced = true
-            onLog("DMSDP speaker service announced: AAC 48 kHz, audio capability 2102=$capabilities")
+            onLog("DMSDP speaker service announced: AAC, audio capability 2102=$capabilities")
         }
         if (bits and MASK_MICROPHONE != 0L && !microphoneAnnounced && microphoneReady()) {
             replies.add(

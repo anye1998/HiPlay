@@ -572,6 +572,16 @@ class HiCarController(
     }
 
     /**
+     * The audio receiver of the current session, so the heartbeat can say whether the phone opened
+     * the speaker at all.
+     *
+     * Without it, "nothing is heard" and "the phone never asked for the speaker" produce the same
+     * report, and only the second one is not an audio problem.
+     */
+    @Volatile
+    private var speakerSession: HiCarAudioReceiver? = null
+
+    /**
      * The sink the screen attaches its `TextureView` to; safe to call before [start].
      *
      * The sink is told the geometry this session offers, and reports back what the phone actually
@@ -1513,6 +1523,7 @@ class HiCarController(
                 )
                 receiver = created
                 handlers.add(HiCarSpeakerControl(created, onLog))
+                speakerSession = created
                 speaker = sink
                 audioReady = true
                 // The gain is applied inside this sink, so the monitor lives exactly as long as the
@@ -1556,6 +1567,7 @@ class HiCarController(
             override fun close() {
                 audioReady = false
                 microphoneReady = false
+                if (speakerSession === audio) speakerSession = null
                 if (speaker === sink) speaker = null
                 runCatching { speedMonitor?.close() }
                 speedMonitor = null
@@ -1769,7 +1781,14 @@ class HiCarController(
                         // Whether the car ever handed out the access point separates "the phone never
                         // asked" from "it asked, got credentials and still could not join".
                         "credentials=${liveNetwork?.credentialsSent == true}, " +
-                        "network=${liveNetwork?.let { if (it.negotiable) "asked" else "silent" }}",
+                        "network=${liveNetwork?.let { if (it.negotiable) "asked" else "silent" }}, " +
+                        // "off" is the phone never asking for the speaker; "offered" is the service
+                        // announced and no stream started; "playing" is a negotiated audio session.
+                        "audio=${when {
+                            !audioReady -> "off"
+                            speakerSession?.streamingNow == true -> "playing"
+                            else -> "offered"
+                        }}",
                 )
                 // A minute with the beacon up and not one dial is not a receiver fault, and saying so
                 // here saves a round trip through the log: the advertisement, listeners and access
