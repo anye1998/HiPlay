@@ -227,6 +227,20 @@ class HiCarController(
     @Volatile
     private var displaySize: HiCarDisplaySize = HiCarDisplaySize.BASE
 
+    /**
+     * The density announced with [displaySize].
+     *
+     * Both numbers go out together — `his_video_formats` and the DMSDP display service — and the
+     * phone lays its whole desktop out from them. Held rather than recomputed so one session can
+     * never announce two different values at its two ends.
+     */
+    @Volatile
+    private var displayDpi: Int = HiCarDisplaySize.densityFor(HiCarDisplaySize.BASE.width)
+
+    /** The pair as one value, for whatever needs to describe the screen. */
+    private val display: HiCarDisplayGeometry
+        get() = HiCarDisplayGeometry(displaySize, displayDpi)
+
     /** Touches and keys for the phone; only the current HiSight session ever attaches to it. */
     private val input = HiCarInputRouter()
 
@@ -588,10 +602,20 @@ class HiCarController(
      * Set from the screen this receiver is presented on, before [start]. 1080p is the ceiling; the
      * decoder's output is authoritative afterwards, so this only decides what is asked for.
      */
-    fun setDisplaySize(size: HiCarDisplaySize) {
+    fun setDisplaySize(size: HiCarDisplaySize) = setDisplayGeometry(HiCarDisplayGeometry(size, displayDpi))
+
+    /**
+     * The geometry announced to the phone, canvas and density together.
+     *
+     * Set from the screen this receiver is presented on, before [start]. The canvas decides what the
+     * phone encodes; the density decides how large it draws everything inside that canvas, which is
+     * the difference between "the same size as the car's menus" and "every icon twice as big".
+     */
+    fun setDisplayGeometry(geometry: HiCarDisplayGeometry) {
         synchronized(this) {
-            displaySize = size
-            input.setDisplaySize(size.width, size.height)
+            displaySize = geometry.size
+            displayDpi = geometry.dpi
+            input.setDisplaySize(geometry.size.width, geometry.size.height)
         }
     }
 
@@ -1264,6 +1288,7 @@ class HiCarController(
         microphoneReady = { microphoneReady },
         onMediaEndpoint = { port -> startHiSight(port) },
         onNavFocus = { active -> routeNavigation(active) },
+        geometry = { display },
     )
 
     /**
@@ -1686,6 +1711,7 @@ class HiCarController(
                 notifyKeysReady()
             },
             displaySize = displaySize,
+            displayDpi = displayDpi,
             videoSettings = videoOffer,
             refreshHz = refreshHz,
             onKeyInputSelected = { selected ->

@@ -1,5 +1,16 @@
 # Unreleased — HiCar only
 
+- **The HiCar desktop is no longer drawn for an 800×480 screen.** On the cable everything came back
+  roughly three times the size of the car's own controls: the display service announced `800×480` at
+  density `1.0`, and `his_video_formats` declared `160 × width / 800` (384 dpi at 1920), so the phone
+  laid its desktop out for 800 dp and the car upscaled that into a 1920×942 picture. Both now come
+  from one place, `HiCarScreenSpec.declaredDpi`: the panel's real pixels, the canvas the ROM really
+  lays apps out on, and that canvas's density, with the picture's own upscale divided out. On this
+  car that is 288 dpi — 1066 dp wide, the same as the car's own menus — and switching to a smaller
+  canvas keeps the same apparent size instead of changing it. The device object also carries the
+  geometry (1005/1006/1011/1012/1013), as the reference does. A new 界面大小 setting (更小/较小/
+  标准/较大) scales it, and the `display:` line now prints panel dpi, logical size and the resulting
+  dp so the next report needs no guesswork.
 - **Wired: the handshake says `usb_connection=true`, and that is not an error.** The 22:21 log carried
   the cable through the whole nearby handshake — connectId answered, parameters answered, business 19
   answered with a port, the phone connected to it and its handshake envelope arrived — and then our

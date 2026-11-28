@@ -119,6 +119,15 @@ data class HiCarVideoOffer(
 data class HiCarVideoSettings(
     val quality: HiCarVideoQuality = HiCarVideoQuality.BALANCED,
     val frameRate: HiCarFrameRateMode = HiCarFrameRateMode.FOLLOW_DISPLAY,
+    /**
+     * How large the phone's controls come out, relative to the car's own menus.
+     *
+     * 1.0 is "the same size as this car's system UI", which is what [HiCarScreenSpec.declaredDpi]
+     * works out from the panel and logical metrics. Anything below 1 makes the HiCar desktop denser
+     * (more, smaller controls); anything above makes it chunkier. Answered once per connection, like
+     * the other two, because the density travels in the handshake.
+     */
+    val interfaceScale: Float = 1f,
 ) {
     /**
      * The picture geometry to offer, given the area it will be shown in.
@@ -201,12 +210,19 @@ object HiCarVideoSettingsStore {
     const val PREFERENCES = "hicar-video"
     private const val KEY_QUALITY = "quality"
     private const val KEY_FRAME_RATE = "frame_rate"
+    private const val KEY_INTERFACE_SCALE = "interface_scale"
+
+    /** The values the settings page offers; [DEFAULT_INTERFACE_SCALE] is the first entry. */
+    val INTERFACE_SCALES: List<Float> = listOf(1f, 0.85f, 0.75f, 1.15f)
+
+    const val DEFAULT_INTERFACE_SCALE = 1f
 
     fun load(context: Context): HiCarVideoSettings {
         val preferences = preferences(context)
         return HiCarVideoSettings(
             quality = HiCarVideoQuality.of(preferences.getString(KEY_QUALITY, null)),
             frameRate = HiCarFrameRateMode.of(preferences.getString(KEY_FRAME_RATE, null)),
+            interfaceScale = preferences.getFloat(KEY_INTERFACE_SCALE, DEFAULT_INTERFACE_SCALE),
         )
     }
 
@@ -214,6 +230,7 @@ object HiCarVideoSettingsStore {
         preferences(context).edit()
             .putString(KEY_QUALITY, settings.quality.stored)
             .putString(KEY_FRAME_RATE, settings.frameRate.stored)
+            .putFloat(KEY_INTERFACE_SCALE, settings.interfaceScale)
             .apply()
     }
 

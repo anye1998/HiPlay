@@ -37,6 +37,7 @@ import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
 import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
 import com.shilapi.xcertplay.hicar.HiCarVideoQuality
 import com.shilapi.xcertplay.hicar.HiCarVideoSettings
+import com.shilapi.xcertplay.hicar.HiCarVideoSettingsStore
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
 import kotlin.math.roundToInt
 
@@ -225,11 +226,45 @@ private fun VideoQuality(video: HiCarVideoSettings, onChange: (HiCarVideoSetting
             }
         }
     }
+    Text("界面大小", style = MaterialTheme.typography.bodyLarge)
+    for (scale in HiCarVideoSettingsStore.INTERFACE_SCALES) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onChange(video.copy(interfaceScale = scale)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = video.interfaceScale == scale,
+                onClick = { onChange(video.copy(interfaceScale = scale)) },
+            )
+            Column {
+                Text(interfaceScaleTitle(scale), style = MaterialTheme.typography.bodyMedium)
+                Text(interfaceScaleDetail(scale), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
     Text(
-        "这两项在连接建立时一次性告诉手机，改动从下次连接开始生效（连接中改会让当前会话保持原样）。" +
-            "清晰度降低分辨率与码率；帧率跟随屏幕时，60 Hz 屏要 60 帧，90/120 Hz 依次提高。",
+        "这三项在连接建立时一次性告诉手机，改动从下次连接开始生效（连接中改会让当前会话保持原样）。" +
+            "清晰度降低分辨率与码率；帧率跟随屏幕时，60 Hz 屏要 60 帧，90/120 Hz 依次提高。" +
+            "界面大小只影响手机怎么排版：改小是图标和字跟着变小、一屏装下更多内容，不是把画面缩小。",
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+/** The four choices, in words a driver can act on. */
+private fun interfaceScaleTitle(scale: Float): String = when {
+    scale < 0.8f -> "更小"
+    scale < 1f -> "较小"
+    scale > 1f -> "较大"
+    else -> "标准（与车机自带菜单一样大）"
+}
+
+private fun interfaceScaleDetail(scale: Float): String = when {
+    scale < 0.8f -> "图标和字最小，一屏内容最多；字太小时不容易点准"
+    scale < 1f -> "比车机菜单小一档，常用的一屏能多放一行"
+    scale > 1f -> "比车机菜单大一档；看着轻松，但一屏内容会少"
+    else -> "手机按车机自身屏幕密度排版，和车机自带界面的字号、图标大小对齐"
 }
 
 /**

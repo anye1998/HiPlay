@@ -93,6 +93,8 @@ import com.shilapi.xcertplay.hicar.HiCarWiredSettings
 import com.shilapi.xcertplay.hicar.HiCarPermissions
 import com.shilapi.xcertplay.hicar.HiCarRuntimeConfig
 import com.shilapi.xcertplay.hicar.HiCarDisplaySize
+import com.shilapi.xcertplay.hicar.HiCarDisplayGeometry
+import com.shilapi.xcertplay.hicar.HiCarScreenSpec
 import com.shilapi.xcertplay.hicar.HiCarVideoSink
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
 import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
@@ -1522,14 +1524,26 @@ class HiCarHostActivity : ComponentActivity() {
         val screen = realScreenPixels()
         val content = contentPixels()
         val requested = videoSettings.offerSize(HiCarDisplaySize(content[0], content[1]))
-        next.setDisplaySize(requested)
-        videoAspect = requested.aspect
         val window = resources.displayMetrics
+        // The panel and the canvas the ROM lays apps out on can disagree (1600×900 for a 1920×1080
+        // screen here), and `densityDpi` belongs to that canvas, not to the panel. Both numbers go
+        // into the density the phone is told, because that is what decides how large it draws
+        // everything (see HiCarScreenSpec.declaredDpi).
+        val spec = HiCarScreenSpec(
+            panelWidth = screen[0],
+            panelHeight = screen[1],
+            logicalWidth = window.widthPixels,
+            densityDpi = window.densityDpi,
+        )
+        val dpi = spec.declaredDpi(requested, videoSettings.interfaceScale)
+        next.setDisplayGeometry(HiCarDisplayGeometry(requested, dpi))
+        videoAspect = requested.aspect
         appendLog(
-            "display: offering ${requested.width}×${requested.height} at " +
-                "${HiCarDisplaySize.densityFor(requested.width)} dpi " +
-                "(panel ${screen[0]}×${screen[1]}, content ${content[0]}×${content[1]}, " +
-                "window ${window.widthPixels}×${window.heightPixels})",
+            "display: offering ${requested.width}×${requested.height} at $dpi dpi " +
+                "(panel ${screen[0]}×${screen[1]} @ ${window.densityDpi} dpi logical " +
+                "${window.widthPixels}×${window.heightPixels}, " +
+                "interface ${(videoSettings.interfaceScale * 100).toInt()}%, " +
+                "${requested.width * 160 / dpi}×${requested.height * 160 / dpi} dp)",
         )
         next.start(wireless)
         // A run started from the button begins while this window is already up; the cable is told so

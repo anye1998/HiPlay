@@ -36,6 +36,8 @@ internal class HiCarHiSightClient(
     private val onVideoConnected: () -> Unit = {},
     /** The geometry offered to the phone; the decoder's output overrides it once frames arrive. */
     private val displaySize: HiCarDisplaySize = HiCarDisplaySize.BASE,
+    /** The density announced beside [displaySize]; the phone lays its desktop out from it. */
+    private val displayDpi: Int = HiCarDisplaySize.densityFor(HiCarDisplaySize.BASE.width),
     /** Fired when the phone's capability answer says whether it will accept key events. */
     private val onKeyInputSelected: (Boolean) -> Unit = {},
     /** Sharpness and frame rate offered for this session. */
@@ -71,6 +73,7 @@ internal class HiCarHiSightClient(
                     onLog,
                     withInput = true,
                     size = displaySize,
+                    dpi = displayDpi,
                     onInputSelection = onKeyInputSelected,
                     video = videoSettings,
                     refreshHz = refreshHz,

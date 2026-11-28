@@ -42,6 +42,14 @@ internal class HiCarDeviceBusiness(
      * a receiver which of its two output channels the sound currently belongs on.
      */
     private val onNavFocus: (Boolean) -> Unit = {},
+    /**
+     * The canvas and density announced in the display service.
+     *
+     * The phone lays its whole HiCar desktop out from these two numbers, so they have to be the real
+     * ones: announcing the 800×480 this build started with made it draw a 480p-era desktop into a
+     * 1920×942 picture, every control about three times the size of the car's own (2026-11-28).
+     */
+    private val geometry: () -> HiCarDisplayGeometry = { HiCarDisplayGeometry.DEFAULT },
 ) {
     private var peer: String? = null
     private var exchanged = false
@@ -157,6 +165,18 @@ internal class HiCarDeviceBusiness(
             .put("port", 0)
             .put("properties", JSONObject().put("2003", model))
             .put("businessId", businessId)
+        // The geometry belongs here as well as in the display service (`DeviceMessageHandler` in
+        // OpenHC sends both): 1005/1006 are the video size, 1011 the dpi, 1012/1013 the canvas. A
+        // phone that reads the desktop layout from this object instead of from the service would
+        // otherwise fall back to its own guess.
+        own.getJSONObject("properties").apply {
+            val shown = geometry()
+            put("1005", shown.size.width)
+            put("1006", shown.size.height)
+            put("1011", shown.dpi)
+            put("1012", shown.size.width)
+            put("1013", shown.size.height)
+        }
         // `5002` is how the reference tells the phone an uplink microphone exists; without it the
         // phone never offers `mic1` even when the mask below includes it.
         if (microphoneReady()) own.getJSONObject("properties").put("5002", true)
@@ -192,14 +212,28 @@ internal class HiCarDeviceBusiness(
         )
         val replies = ArrayList<ByteArray>()
         if (bits and MASK_DISPLAY != 0L && !displayAnnounced && displayReady()) {
+            val shown = geometry()
             replies.add(
                 packet(
                     HiCarCodes.DMSDP_COMMAND_SERVICE_ANNOUNCE,
-                    service(DISPLAY_SERVICE_ID, 8, JSONObject().put("4001", 1.0).put("1009", DISPLAY_WIDTH).put("1010", DISPLAY_HEIGHT)),
+                    service(
+                        DISPLAY_SERVICE_ID,
+                        8,
+                        JSONObject()
+                            // `4001` is Android's density factor (dpi / 160), `1009`/`1010` the canvas
+                            // in pixels. These three decide how large the phone draws everything it
+                            // shows on this car.
+                            .put("4001", shown.density)
+                            .put("1009", shown.size.width)
+                            .put("1010", shown.size.height),
+                    ),
                 ),
             )
             displayAnnounced = true
-            onLog("DMSDP display service announced: ${DISPLAY_WIDTH}×$DISPLAY_HEIGHT")
+            onLog(
+                "DMSDP display service announced: ${shown.size.width}×${shown.size.height} at " +
+                    "${shown.dpi} dpi (density ${shown.density})",
+            )
         }
         if (bits and MASK_SPEAKER != 0L && !speakerAnnounced && speakerReady()) {
             // The property numbers are the SDK's, read out of `HwDMSDPDevice`: 2003 sample rates,
@@ -302,8 +336,6 @@ internal class HiCarDeviceBusiness(
         const val DISPLAY_SERVICE_ID = "display1"
         const val SPEAKER_SERVICE_ID = "speaker1"
         const val MICROPHONE_SERVICE_ID = "mic1"
-        const val DISPLAY_WIDTH = 800
-        const val DISPLAY_HEIGHT = 480
         const val MAX_BODY_BYTES = 4096
         /** `navFocus` value that means guidance has let the audio go. Anything else is "talking". */
         const val NAV_FOCUS_RELEASED = "HICAR_STOP"

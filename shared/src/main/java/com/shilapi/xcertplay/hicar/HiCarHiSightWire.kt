@@ -41,6 +41,14 @@ internal class HiCarHiSightWire(
      */
     private val size: HiCarDisplaySize = HiCarDisplaySize.BASE,
     /**
+     * The density declared beside [size].
+     *
+     * The same number the DMSDP display service announces, and for the same reason: the phone lays
+     * its desktop out from it. Answering the two with different values is what made the desktop come
+     * back three times too large (see [HiCarScreenSpec.declaredDpi]).
+     */
+    private val dpi: Int = HiCarDisplaySize.densityFor(HiCarDisplaySize.BASE.width),
+    /**
      * Whether the phone selected `left_key_down`/`left_key_up`.
      *
      * Its answer to the capability question is the only evidence that a key packet will be honoured;
@@ -276,7 +284,7 @@ internal class HiCarHiSightWire(
                 caps["his_version"] = "1.0"
                 val offer = video.offer(size, refreshHz)
                 caps["his_video_formats"] = offer.formats(
-                    density = HiCarDisplaySize.densityFor(offer.width),
+                    density = dpi,
                     screenWidth = size.width,
                     screenHeight = size.height,
                 )
@@ -284,8 +292,8 @@ internal class HiCarHiSightWire(
                     offerLogged = true
                     onLog(
                         "HiSight: offering ${offer.width}x${offer.height} at ${offer.fps} fps, " +
-                            "${offer.bitrate / 1000} kbps (${video.quality.stored}, " +
-                            "frame rate ${video.frameRate.stored})",
+                            "${offer.bitrate / 1000} kbps, $dpi dpi on a ${size.width}×${size.height} " +
+                            "screen (${video.quality.stored}, frame rate ${video.frameRate.stored})",
                     )
                 }
                 caps["his_device_type"] = "device_type 4;subtype 0;"

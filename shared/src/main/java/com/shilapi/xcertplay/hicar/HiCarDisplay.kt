@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay.hicar
 
+import kotlin.math.roundToInt
+
 /**
  * The picture geometry a session runs at.
  *
@@ -19,8 +21,7 @@ package com.shilapi.xcertplay.hicar
  * conversion needed is a straight scale between the view and [HiCarDisplaySize]; there are no
  * letterbox offsets to subtract because the window is laid out at the picture's own ratio.
  */
-data class HiCarDisplaySize(val width: Int, val height: Int) {
-    init {
+data class HiCarDisplaySize(val width: Int, val height: Int) {    init {
         require(width > 0 && height > 0) { "display size" }
     }
 
@@ -83,12 +84,100 @@ data class HiCarDisplaySize(val width: Int, val height: Int) {
         }
 
         /**
-         * The render density that keeps UI elements the size they were at 800×480.
+         * The density that keeps this receiver's own UI the size the car's menus are.
          *
-         * Android derives dp from px and dpi, so handing the phone 1920 pixels at 160 dpi describes
-         * a 1920 dp wide screen - every icon and line of text would come back 2.4 times smaller.
-         * Scaling dpi with the width keeps the layout identical and only sharpens it.
+         * The old rule here was `160 × width / 800`, which pinned every layout to 800 dp wide — the
+         * size of the first geometry this protocol was proven at. On a 12.8-inch 1080p head unit that
+         * is 2.4 px per dp, so every icon and card came back up to three times the size of the car's
+         * own controls, and the phone drew them for a screen it thought was 800 dp across
+         * (2026-11-28, on the cable).
+         *
+         * [HiCarScreenSpec.declaredDpi] replaces it; this is only the fallback for a caller that has no
+         * screen metrics at all.
          */
         fun densityFor(width: Int): Int = (160L * width / BASE.width).toInt().coerceIn(160, 640)
+    }
+}
+
+/**
+ * What this head unit's screen actually is, as three numbers that disagree with each other.
+ *
+ * On the car this was written for, `resources.displayMetrics` answers 1600 wide at 240 dpi while
+ * `getRealMetrics` answers 1920×1080: the ROM lays every app out on a smaller canvas and scales the
+ * result up 1.2×. A phone told "1920 px at 240 dpi" would draw its controls for a 1280 dp screen and
+ * the car would then shrink them by that same 1.2 — smaller than its own menus. [declaredDpi] takes
+ * both numbers so the two scales cancel instead of compounding.
+ */
+data class HiCarScreenSpec(
+    /** The panel's real pixels, from `getRealMetrics`. */
+    val panelWidth: Int,
+    val panelHeight: Int,
+    /** The canvas the ROM lays apps out on, from `resources.displayMetrics`. */
+    val logicalWidth: Int,
+    /** `resources.displayMetrics.densityDpi`, which belongs to [logicalWidth], not to the panel. */
+    val densityDpi: Int,
+) {
+    /**
+     * The dpi to declare, for [canvas] and the driver's own [scale] (1.0 = the size of the car's
+     * menus, 0.8 = everything 80% as large).
+     *
+     * Two corrections, both of them ratios of things the ROM does behind the app's back:
+     *
+     * 1. the panel is wider than the logical canvas, so the whole layout is being upscaled — the
+     *    phone's controls have to be *larger* in dp by that factor, which [apparentDpi] does;
+     * 2. if the canvas we offer the phone is smaller than the panel, the picture is upscaled on
+     *    screen as well, so the declared dpi comes back down by the same factor and cancels.
+     *
+     * Clamped to a range a phone will believe: below ~120 the whole HiCar UI is unusably small, above
+     * 640 it is a wall of 6-point text.
+     */
+    fun declaredDpi(canvas: HiCarDisplaySize, scale: Float = 1f): Int {
+        if (panelWidth <= 0 || panelHeight <= 0 || logicalWidth <= 0 || densityDpi <= 0) {
+            return HiCarDisplaySize.densityFor(canvas.width)
+        }
+        val apparentDpi = densityDpi.toDouble() * panelWidth / logicalWidth
+        val pictureScale = minOf(
+            panelWidth.toDouble() / canvas.width,
+            panelHeight.toDouble() / canvas.height,
+        )
+        val wanted = scale.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE).toDouble()
+        // Rounded, not truncated: 288 / 0.8 is 359.99 in binary and a truncating cast turns a
+        // driver asking for 80% into 81%.
+        return (apparentDpi / pictureScale.coerceAtLeast(0.1) / wanted)
+            .roundToInt()
+            .coerceIn(MIN_DECLARED_DPI, MAX_DECLARED_DPI)
+    }
+
+    private companion object {
+        const val MIN_DECLARED_DPI = 120
+        const val MAX_DECLARED_DPI = 640
+
+        /** What the settings page offers: 65% of the car's own size up to 130%. */
+        const val MIN_INTERFACE_SCALE = 0.65f
+        const val MAX_INTERFACE_SCALE = 1.3f
+    }
+}
+
+/**
+ * The geometry this session announces: the canvas to encode and the density to lay it out at.
+ *
+ * Both have to travel together — `his_video_formats` carries `dpi`/`scr-w`/`scr-h`, and the DMSDP
+ * display service carries the same numbers as `4001`/`1009`/`1010`. Announcing the canvas in one place
+ * and something else in the other is what made the phone compose an 800×480 desktop to be upscaled
+ * into a 1920×942 picture (see docs/HICAR_UI.md).
+ */
+data class HiCarDisplayGeometry(val size: HiCarDisplaySize, val dpi: Int) {
+    /** The DMSDP `4001` property: Android's density factor, not the ppi. */
+    val density: Double get() = dpi / 160.0
+
+    init {
+        require(dpi > 0) { "display dpi" }
+    }
+
+    companion object {
+        val DEFAULT = HiCarDisplayGeometry(
+            HiCarDisplaySize.BASE,
+            HiCarDisplaySize.densityFor(HiCarDisplaySize.BASE.width),
+        )
     }
 }
