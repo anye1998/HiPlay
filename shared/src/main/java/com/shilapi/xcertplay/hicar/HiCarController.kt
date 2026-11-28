@@ -1880,6 +1880,10 @@ class HiCarController(
             pinConfigured = config.pinConfigured,
             authenticator = authenticator,
             onLog = { message -> onLog(message) },
+            // The cable carries its own handshake dialect: the phone says usb_connection=true and
+            // expects the six-digit code in the answer, because there is no QR code to scan.
+            usbConnection = cable,
+            pinCode = config.pin,
         )
         var session: HiCarControlSession? = null
         var announced = false

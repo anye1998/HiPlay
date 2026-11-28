@@ -105,6 +105,17 @@ internal class HiCarIdentityExchange(
     private val pinConfigured: Boolean,
     private val authenticator: HiCarAuthenticator? = null,
     private val onLog: (String) -> Unit = {},
+    /**
+     * Whether this authentication connection is the cable.
+     *
+     * The phone states the same thing in its handshake (`usb_connection`), and the two have to agree:
+     * on the cable the car is expected to hand over [pinCode] itself, because the driver has no QR
+     * code to scan and the phone would otherwise sit waiting for a code it was never given. On
+     * Bluetooth the code comes from the QR code, so the answer must not carry one.
+     */
+    private val usbConnection: Boolean = false,
+    /** The six digits on this screen. Sent only on the cable, and only when the phone asks. */
+    private val pinCode: String = "",
 ) {
     var peerIdentity: String? = null
         private set
@@ -118,6 +129,15 @@ internal class HiCarIdentityExchange(
     private var depth = 0
     private var failed = false
     private var keyLength = 32
+
+    /**
+     * Whether the phone asked for the six-digit code in its own handshake.
+     *
+     * On the cable that is the difference between the first pairing and a trusted reconnect: only the
+     * first one expects the car to send `pin_code`, and sending it on a reconnect is a field the phone
+     * did not ask for.
+     */
+    private var pinRequested = false
 
     /**
      * True while part of an envelope is buffered.
@@ -200,7 +220,23 @@ internal class HiCarIdentityExchange(
         )
         return when (operType) {
             OPER_IDENTITY -> {
-                if (data.optBoolean("usb_connection", false)) throw HiCarWireException("usb connection")
+                // The phone says how it reaches us. A wireless handshake arriving on the cable (or the
+                // reverse) means the two sides disagree about the transport, and everything after it —
+                // the PIN, the session key, the address the phone dials — would be built on the wrong
+                // assumption. Refusing here is the only place it can be caught cheaply.
+                val declared = data.optBoolean("usb_connection", false)
+                val hasPin = data.optBoolean("has_pin", false)
+                onLog(
+                    "HiCar handshake: has_pin=$hasPin usb_connection=$declared " +
+                        "version=${envelope.optString("version", "none")}; this session is " +
+                        (if (usbConnection) "the cable" else "Bluetooth"),
+                )
+                if (declared != usbConnection) {
+                    throw HiCarWireException(
+                        "the phone declared usb_connection=$declared but this session is " +
+                            (if (usbConnection) "the cable" else "Bluetooth"),
+                    )
+                }
                 val peer = data.optString("deviceId", "")
                 if (peer.toByteArray(StandardCharsets.UTF_8).size !in 1..64) throw HiCarWireException("identity length")
                 // A repeat of the same identity is not an error: the phone re-sends it when its own
@@ -215,6 +251,7 @@ internal class HiCarIdentityExchange(
                 }
                 peerIdentity = peer
                 identityExchanged = true
+                pinRequested = hasPin
                 authenticator?.begin(peer)
                 onLog("HiCar identity exchanged")
                 listOf(identityReply())
@@ -348,16 +385,38 @@ internal class HiCarIdentityExchange(
      * copy has to be byte-identical: a phone that compares the two would see a difference it cannot
      * explain, and `has_pin` in particular decides whether it asks for the code at all.
      */
-    private fun identityReply(): ByteArray = envelope(
-        OPER_IDENTITY,
-        JSONObject()
-            .put("deviceId", localIdentity)
-            .put("devicename", deviceName)
-            .put("has_pin", pinConfigured)
-            .put("usb_connection", false)
-            .put("CONNECT_ABILITY_KEY", "1")
-            .put("CAR_MODE_ID", model),
-    )
+    private fun identityReply(): ByteArray {
+        val envelope = JSONObject()
+            .put("version", "A_0")
+            .put("discover_type", 1)
+            .put("oper_type", OPER_IDENTITY)
+            .put(
+                "data",
+                JSONObject()
+                    .put("deviceId", localIdentity)
+                    .put("devicename", deviceName)
+                    .put("has_pin", pinConfigured)
+                    .put("usb_connection", usbConnection)
+                    .put("CONNECT_ABILITY_KEY", "1")
+                    .put("CAR_MODE_ID", model)
+                    .toString(),
+            )
+            .put("usb_connection", usbConnection)
+        if (usbConnection && pinRequested) {
+            // The cable has no QR code, so the code on this screen reaches the phone only through this
+            // field. Sending it is what lets the driver pair without typing anything.
+            if (pinCode.length == 6) {
+                envelope.put("pin_code", pinCode)
+                onLog("HiCar handshake: the phone asked for a code; the one on screen is being sent with the answer")
+            } else {
+                onLog(
+                    "HiCar handshake: the phone asked for a code but this receiver has none to show; " +
+                        "pairing cannot complete until the connection code is generated",
+                )
+            }
+        }
+        return envelope.toString().toByteArray(StandardCharsets.UTF_8)
+    }
 
     /**
      * One JSON object squeezed onto one log line.
@@ -392,7 +451,9 @@ internal class HiCarIdentityExchange(
             .put("discover_type", 1)
             .put("oper_type", operType)
             .put("data", data.toString())
-            .put("usb_connection", false)
+            // The same value the handshake agreed on: a wifi answer on a cable session would be read
+            // as a different transport mid-exchange.
+            .put("usb_connection", usbConnection)
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 

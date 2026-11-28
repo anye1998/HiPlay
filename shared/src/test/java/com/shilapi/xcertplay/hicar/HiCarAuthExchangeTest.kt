@@ -16,12 +16,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class HiCarAuthExchangeTest {
-    private fun exchange(authenticator: HiCarAuthenticator?) = HiCarIdentityExchange(
+    private fun exchange(
+        authenticator: HiCarAuthenticator?,
+        usbConnection: Boolean = false,
+        pinCode: String = "",
+    ) = HiCarIdentityExchange(
         localIdentity = "0011223344556677",
         deviceName = "HiCar receiver",
         model = "A1B2C3D4",
         pinConfigured = true,
         authenticator = authenticator,
+        usbConnection = usbConnection,
+        pinCode = pinCode,
     )
 
     @Test
@@ -43,8 +49,58 @@ class HiCarAuthExchangeTest {
     }
 
     @Test
-    fun aHiChainPacketIsForwardedWithTheAnnouncedKeyLength() {
-        val engine = FakeAuthenticator()
+    fun aCableHandshakeIsAnsweredWithTheCodeOnScreen() {
+        // The cable has no QR code: the code the driver would have scanned is only ever carried by
+        // this field, and a first pairing cannot proceed without it.
+        val exchange = exchange(FakeAuthenticator(), usbConnection = true, pinCode = "219996")
+        val replies = exchange.feed(cableIdentityEnvelope("8899AABBCCDDEEFF", hasPin = true))
+        val envelope = JSONObject(String(replies.single()))
+        assertTrue(envelope.getBoolean("usb_connection"))
+        assertEquals("219996", envelope.getString("pin_code"))
+        assertTrue(JSONObject(envelope.getString("data")).getBoolean("usb_connection"))
+    }
+
+    @Test
+    fun aCableReconnectThatDoesNotAskForACodeIsNotSentOne() {
+        val exchange = exchange(FakeAuthenticator(), usbConnection = true, pinCode = "219996")
+        val replies = exchange.feed(cableIdentityEnvelope("8899AABBCCDDEEFF", hasPin = false))
+        val envelope = JSONObject(String(replies.single()))
+        assertFalse(envelope.has("pin_code"))
+    }
+
+    @Test
+    fun aWirelessHandshakeOnTheCableIsRefused() {
+        // Both sides have to agree on the transport before the PIN, the key and the address the phone
+        // dials are built on it.
+        val exchange = exchange(FakeAuthenticator(), usbConnection = true, pinCode = "219996")
+        try {
+            exchange.feed(identityEnvelope("8899AABBCCDDEEFF"))
+            fail("a Bluetooth handshake on the cable must not be answered")
+        } catch (expected: HiCarWireException) {
+            assertTrue(expected.message!!.contains("usb_connection=false"))
+        }
+    }
+
+    @Test
+    fun aCableHandshakeOnTheBluetoothSessionIsRefused() {
+        val exchange = exchange(FakeAuthenticator())
+        try {
+            exchange.feed(cableIdentityEnvelope("8899AABBCCDDEEFF", hasPin = true))
+            fail("a cable handshake on Bluetooth must not be answered")
+        } catch (expected: HiCarWireException) {
+            assertTrue(expected.message!!.contains("usb_connection=true"))
+        }
+    }
+
+    @Test
+    fun aCableHandshakeAskingForACodeWithNoneToShowIsAnsweredWithoutOne() {
+        val exchange = exchange(FakeAuthenticator(), usbConnection = true, pinCode = "")
+        val replies = exchange.feed(cableIdentityEnvelope("8899AABBCCDDEEFF", hasPin = true))
+        assertFalse(JSONObject(String(replies.single())).has("pin_code"))
+    }
+
+    @Test
+    fun aHiChainPacketIsForwardedWithTheAnnouncedKeyLength() {        val engine = FakeAuthenticator()
         val exchange = exchange(engine)
         exchange.feed(identityEnvelope("8899AABBCCDDEEFF"))
         val replies = exchange.feed(authEnvelope(message = 17, keyLength = 16))
@@ -144,6 +200,23 @@ class HiCarAuthExchangeTest {
         .put("oper_type", 1)
         .put("data", JSONObject().put("deviceId", peer).put("usb_connection", false).toString())
         .put("usb_connection", false)
+        .toString()
+        .toByteArray()
+
+    /** The phone's handshake as it arrives over the cable: `usb_connection=true`, plus `has_pin`. */
+    private fun cableIdentityEnvelope(peer: String, hasPin: Boolean): ByteArray = JSONObject()
+        .put("version", "A_0")
+        .put("discover_type", 1)
+        .put("oper_type", 1)
+        .put(
+            "data",
+            JSONObject()
+                .put("deviceId", peer)
+                .put("has_pin", hasPin)
+                .put("usb_connection", true)
+                .toString(),
+        )
+        .put("usb_connection", true)
         .toString()
         .toByteArray()
 

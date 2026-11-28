@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **Wired: the handshake says `usb_connection=true`, and that is not an error.** The 22:21 log carried
+  the cable through the whole nearby handshake — connectId answered, parameters answered, business 19
+  answered with a port, the phone connected to it and its handshake envelope arrived — and then our
+  own line killed it: `HiCar protocol stopped: usb connection`. That guard came from the wireless-only
+  build, where a phone declaring `usb_connection=true` meant the two sides disagreed about the
+  transport. On the cable the phone declares exactly that, by definition. The identity exchange now
+  takes the transport as a session property: both sides must agree (`usb_connection=true` on the
+  cable, `false` on Bluetooth, with the disagreeing value printed), the answer carries the same flag,
+  and on the cable it also carries `pin_code` — the six digits on screen — when the phone's handshake
+  asks for a code, because there is no QR code to scan. Bluetooth still sends no code.
 - **Wired: the port in car-info is the nearby control channel, not DMSDP.** The 21:23 log carried the
   cable all the way — NTB parameters read, tunnel up, first block from the phone, ARP answered, and
   the phone dialling — and then refused it: `DMSDP: network connection from 192.168.66.28 before

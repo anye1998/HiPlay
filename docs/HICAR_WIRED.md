@@ -273,3 +273,46 @@ DMSDP: network connection from 192.168.66.28 before authentication; refused
 并真加密（需要身份资产里的 nearby 密钥，本仓库没有）；若手机坚持加密，日志会出现
 `cable: an encrypted control frame arrived`，那时需要把密钥材料补进来。② HiChain 在 TCP 上跑完后，
 手机是否直接拨 4006/4007。
+
+### 四点九、22:21 那份日志：nearby 握手整体跑通了，卡在设备握手声明的是「有线」
+
+第五份日志（`hicar-log-20261128-222101`）：
+
+```
+wired: first block from phone 258 bytes
+cable: control channel connected (peer 192.168.66.47); connectId sent
+cable: the phone asked for encryption=2; answered off
+cable: the nearby handshake is complete
+cable: the phone asked for a socket (channel 6, business 19 "hicarAuth", protocol 1); authentication port 41419
+HiCar business channel connected (peer 192.168.66.47)
+HiCar in: oper_type=1 message=-1 keys=…,has_pin,usb_connection 356B {"_launcher":true,…}
+HiCar protocol stopped: usb connection
+```
+
+也就是说：控制通道、connectId、参数应答、业务 19 建端口、手机连上认证口、握手信封到达——**
+
+**全通了**。死在我们自己的一行判断上：
+
+```kotlin
+if (data.optBoolean("usb_connection", false)) throw HiCarWireException("usb connection")
+```
+
+这行是**无线时代**的守卫：那时只有蓝牙一条路，手机若声明 `usb_connection=true` 就是两边对不上。
+现在有线是主线，手机在线上**必然**声明 `usb_connection=true`，于是握手刚到就被自己掐掉，日志只剩
+`usb connection` 四个字。
+
+对照 OpenHC `HiCarAuthSession.onHandshake`：`usb_connection` 是**会话属性**，不是错误——
+
+| 项 | 有线 | 无线（蓝牙 RFCOMM） |
+| --- | --- | --- |
+| 手机握手里的 `usb_connection` | 必须是 `true` | 必须是 `false`，否则按 UnsupportedConnection 失败 |
+| 车机应答外层 `usb_connection` | `true` | `false` |
+| 应答 `pin_code` | 手机 `has_pin=true` 时**由车机下发**（屏幕上那 6 位） | 不下发（手机从二维码/手输拿到） |
+
+改了 `HiCarIdentityExchange`：新增 `usbConnection` 与 `pinCode`，按上面那张表应答；两边声明不一致时
+抛出带具体值的错误（`the phone declared usb_connection=… but this session is …`），并把手机的
+`has_pin` / `usb_connection` / `version` 写进日志——这一行正是上一份日志缺的东西。
+
+**下一个断点应该是**：`HiCar handshake: has_pin=true usb_connection=true version=A_0` →
+`HiCar handshake: the phone asked for a code; the one on screen is being sent with the answer` →
+HiChain 在 TCP 上跑出 32 字节密钥 → 扣住的业务 20 请求被回以端口 4006 → 手机拨 4006/4007。
