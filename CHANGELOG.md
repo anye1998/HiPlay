@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **Audio: the phone's stream is not ADTS, and every packet was being thrown away.** The 23:12 log
+  shows the session finally coming up — SETUP, the phone's port, `AAC 48000 Hz, 2 channel(s)`, and a
+  guidance-focus message — and then `audio: datagram rejected (audio ADTS header)` three times and
+  silence. The datagrams arrive, decrypt and parse as RTP; only the last step failed, because the
+  parser was written for the first phone, which wrapped every access unit in an ADTS header, and this
+  one sends bare AAC. Payloads are now read as ADTS when they start with the sync word and as one
+  access unit otherwise (stripping an RFC 3640 `AAC-hbr` AU header when its size agrees), with the
+  sample rate and channel count taken from the phone's own `SET_PARAMETER`. The first three
+  headerless payloads print their leading bytes, so the next report settles what the phone really
+  sends instead of leaving it to inference.
 - **Audio: the bus split is announced in the keys this phone reads.** Navigation and music were back to
   one stream. The speaker announcement carried the policy in numeric fields (`1000`/`1001`/`1002`
   inside `extendInfo`), which is how Huawei's guide spells it; this phone does not read them. The

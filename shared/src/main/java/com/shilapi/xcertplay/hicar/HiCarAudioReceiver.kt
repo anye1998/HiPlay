@@ -80,6 +80,14 @@ internal class HiCarAudioReceiver(
         onLog("audio: UDP stream expected from $peer:$target")
     }
 
+    /**
+     * The format the phone declared in `SET_PARAMETER`, for payloads that carry no ADTS header.
+     *
+     * Without it a headerless access unit has no sample rate or channel count anywhere, and the
+     * decoder would have to guess — which is how a stream that arrives perfectly can play nothing.
+     */
+    fun declareFormat(sampleRate: Int, channels: Int) = media.declareFormat(sampleRate, channels)
+
     fun stopStreaming() {
         synchronized(stateLock) {
             streaming = false
@@ -261,6 +269,10 @@ internal class HiCarSpeakerControl(
                     throw HiCarWireException("speaker audio format")
                 }
                 replies.add(ack(cseq, id))
+                // The declared rate and channel count are the only description a headerless access
+                // unit will ever have, so they are handed to the parser as soon as the phone states
+                // them, not when the first packet arrives.
+                receiver.declareFormat(match.groupValues[1].toInt(), match.groupValues[2].toInt())
                 onLog(
                     "speaker: phone audio is AAC ${match.groupValues[1]} Hz, " +
                         "${match.groupValues[2]} channel(s)",

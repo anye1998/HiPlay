@@ -272,8 +272,36 @@ class HiCarAudioAndInputTest {
     }
 
     @Test
-    fun `a duplicate rtp sequence is dropped, not played twice`() {
-        val frame = adts(byteArrayOf(9, 9, 9), rateIndex = 3, channels = 1)
+    fun `a payload without an adts header is played as one access unit`() {
+        // The 2026-11-28 phone sends AAC with no ADTS header at all. Every datagram was decrypted and
+        // then dropped as `audio ADTS header`, which is silence with no other symptom.
+        val accessUnit = byteArrayOf(0x21, 0x10, 0x05, 0x60, 0x33, 0x00)
+        val media = HiCarAudioMedia()
+        media.declareFormat(48_000, 2)
+        val parsed = media.receive(rtp(accessUnit, sequence = 1, timestamp = 0, ssrc = 1100))
+        assertEquals(1, parsed.size)
+        assertArrayEquals(accessUnit, parsed.single().data)
+        assertEquals(48_000, parsed.single().sampleRate)
+        assertEquals(2, parsed.single().channels)
+    }
+
+    @Test
+    fun `an rfc3640 au header is stripped before the access unit`() {
+        // AAC-hbr: two bytes of "AU-headers-length" in bits, then a 13-bit size and a 3-bit index.
+        val accessUnit = byteArrayOf(0x21, 0x10, 0x05, 0x60)
+        val size = accessUnit.size
+        val payload = byteArrayOf(
+            0x00, 0x10,
+            ((size ushr 5) and 0xFF).toByte(),
+            (((size and 0x1F) shl 3) or 0).toByte(),
+        ) + accessUnit
+        val media = HiCarAudioMedia()
+        val parsed = media.receive(rtp(payload, sequence = 1, timestamp = 0, ssrc = 1100))
+        assertArrayEquals(accessUnit, parsed.single().data)
+    }
+
+    @Test
+    fun `a duplicate rtp sequence is dropped, not played twice`() {        val frame = adts(byteArrayOf(9, 9, 9), rateIndex = 3, channels = 1)
         val media = HiCarAudioMedia()
         assertEquals(1, media.receive(rtp(frame, sequence = 1, timestamp = 0, ssrc = 1100)).size)
         assertEquals(0, media.receive(rtp(frame, sequence = 1, timestamp = 0, ssrc = 1100)).size)

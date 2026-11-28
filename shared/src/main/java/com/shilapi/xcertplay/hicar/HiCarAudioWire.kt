@@ -42,6 +42,24 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
 
     private val streams = HashMap<Int, Stream>()
     private var probes = 0
+    private var framingProbes = 0
+
+    /**
+     * The format the phone declared in `SET_PARAMETER` (`audiocap`: rate and channels).
+     *
+     * The ADTS path reads both from the in-band header. A payload that arrives *without* that header
+     * carries neither, so the declared values are the only ones available — and they are also what
+     * the decoder is configured from.
+     */
+    var declaredSampleRate: Int = 48_000
+        private set
+    var declaredChannels: Int = 2
+        private set
+
+    fun declareFormat(sampleRate: Int, channels: Int) {
+        if (sampleRate in 8_000..96_000) declaredSampleRate = sampleRate
+        if (channels == 1 || channels == 2) declaredChannels = channels
+    }
 
     var packets: Long = 0
         private set
@@ -93,7 +111,7 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
                     "payloadType=${rtp[1].toInt() and 0x7F}",
             )
         }
-        val decoded = adts(rtp, start, end, streamId, route)
+        val decoded = payloadFrames(rtp, start, end, streamId, route)
         val state = streams.getOrPut(streamId) {
             if (streams.size >= MAX_STREAMS) throw HiCarWireException("audio stream limit")
             Stream(sequence)
@@ -153,6 +171,84 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         streams.clear()
     }
 
+    /**
+     * One RTP payload in, access units out, whichever framing the phone chose.
+     *
+     * The stream was written around ADTS because that is what the first phone sent. This one does
+     * not send ADTS at all: the 2026-11-28 log shows every datagram arriving, decrypting and then
+     * being thrown away as `audio ADTS header`. Silence was the only symptom, so both framings are
+     * handled here and the decision is printed once per session.
+     */
+    private fun payloadFrames(
+        payload: ByteArray,
+        start: Int,
+        end: Int,
+        streamId: Int,
+        route: HiCarAudioRoute,
+    ): List<HiCarAudioFrame> {
+        if (end - start >= 7 && payload[start].toInt() and 0xFF == 0xFF &&
+            (payload[start + 1].toInt() and 0xF6) == 0xF0
+        ) {
+            return adts(payload, start, end, streamId, route)
+        }
+        return raw(payload, start, end, streamId, route)
+    }
+
+    /**
+     * A payload with no in-band configuration: one access unit, described by the declared format.
+     *
+     * RTP carries AAC two ways in practice. `RFC 3640`'s `AAC-hbr` mode prefixes an AU-headers
+     * section — two bytes of length in bits, then a two-byte header holding the AU size in 13 bits —
+     * while other stacks put the raw access unit straight into the payload. The AU-header is
+     * stripped when its size agrees with the payload, and the whole payload is used otherwise; both
+     * give the decoder a bare AAC frame, which is what `csd-0` is configured for.
+     */
+    private fun raw(
+        payload: ByteArray,
+        start: Int,
+        end: Int,
+        streamId: Int,
+        route: HiCarAudioRoute,
+    ): List<HiCarAudioFrame> {
+        if (end - start < 2) throw HiCarWireException("audio empty payload")
+        if (framingProbes < FRAMING_PROBES) {
+            framingProbes++
+            // The bytes themselves, not a description: whether this is an AU header, a length prefix
+            // or a codec nobody declared is only ever settled by looking at them.
+            onLog(
+                "audio: payload without an ADTS header, ${end - start} bytes, first " +
+                    payload.copyOfRange(start, minOf(end, start + 12)).joinToString(" ") {
+                        "%02X".format(it.toInt() and 0xFF)
+                    } + "; treated as one AAC access unit at $declaredSampleRate Hz",
+            )
+        }
+        var at = start
+        var size = end - start
+        if (size >= 4) {
+            val headerBits = ((payload[start].toInt() and 0xFF) shl 8) or (payload[start + 1].toInt() and 0xFF)
+            if (headerBits == 16) {
+                val auSize = ((payload[start + 2].toInt() and 0xFF) shl 5) or
+                    ((payload[start + 3].toInt() and 0xFF) ushr 3)
+                if (auSize in 1..(size - 4)) {
+                    at = start + 4
+                    size = auSize
+                }
+            }
+        }
+        val rateIndex = RATES.indexOf(declaredSampleRate).let { if (it < 0) RATE_48K else it }
+        return listOf(
+            HiCarAudioFrame(
+                data = Arrays.copyOfRange(payload, at, at + size),
+                sampleRate = declaredSampleRate,
+                rateIndex = rateIndex,
+                channels = declaredChannels,
+                samples = 1024,
+                stream = streamId,
+                route = route,
+            ),
+        )
+    }
+
     private fun adts(
         payload: ByteArray,
         start: Int,
@@ -200,6 +296,12 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         private const val MAX_STREAMS = 8
         private const val PROBE_PACKETS = 3
         private const val MAX_REORDER = 16
+
+        /** How many payloads are printed before the framing decision is taken as read. */
+        private const val FRAMING_PROBES = 3
+
+        /** Index of 48 kHz in [RATES], the sample rate HiCar declares when it says nothing. */
+        private const val RATE_48K = 3
 
         /** ADTS sample-rate table, indexed by the four bits in the header. */
         val RATES = intArrayOf(96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)

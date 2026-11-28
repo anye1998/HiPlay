@@ -66,3 +66,50 @@ HiCar waiting for the phone: 30s, connections=2, …, audio=playing
 
 **验证情况**：2102 的形状、`2003/2004/2005` 为空、`Codec 1` 都有单测（`HiCarServiceAnnounceTest`）；
 实车效果尚未验证——0.2.24 是第一次带这套声明上车。
+
+## 2026-11-28 23:12 的实测：手机确实在推流，我们把它全丢了
+
+这一版日志同时给了两个关键事实。
+
+**一、音频会话这次真的起来了**（上一版没有）：
+
+```
+speaker: SETUP sent (AAC over UDP, encrypted, RTCP off); no audio yet
+audio: UDP stream expected from 192.168.66.31:51396
+speaker: UDP transport negotiated
+speaker: phone audio is AAC 48000 Hz, 2 channel(s)
+nav focus: guidance is talking (com.amap.hmapp); the speaker follows
+```
+
+也就是说：2102 改成具名键之后，手机认了扬声器服务、开了会话、报了远端端口，导航播报的
+焦点消息也来了。**分流声明这一段是通的。**
+
+**二、每个数据报都被我们自己的解析器扔掉**：
+
+```
+audio: datagram rejected (audio ADTS header); contents not logged   ×3
+```
+
+数据报到达、`0xAB` 记录头正确、AES-CTR 解密成功、RTP 头（PT 96、SSRC 带总线号）也解析成功，
+最后一步——`adts()` 要求载荷以 ADTS 同步字 `0xFF 0xF?` 开头——不成立，于是整包作废。三条之后
+日志不再重复，之后就是彻底的安静。
+
+原因：这个接收端的音频解析是照**第一台手机**写的，那台发 ADTS；这台手机（HarmonyOS NEXT）发的是
+**不带 ADTS 头的 AAC 访问单元**——采样率、声道数只在 `SET_PARAMETER` 里声明过，流里没有。参考项目
+的做法正是「以 ADTS 开头就当 AAC，否则按另一种分帧处理」，它从没假设 ADTS 一定存在。
+
+### 现在的解析
+
+`HiCarAudioMedia.payloadFrames` 先看载荷开头：
+
+- `0xFF 0xF?` → ADTS 路径（原样保留，其他机型仍走这条）；
+- 否则 → 一条访问单元：若开头是 `RFC 3640` 的 `AAC-hbr` 头（两字节「AU-headers-length」=16 位，
+  后两字节里 13 位是 AU 长度），长度与载荷自洽就把这 4 字节剥掉，否则整段当一条；
+  采样率/声道取 `SET_PARAMETER` 声明值（`declaredSampleRate` / `declaredChannels`），
+  解码器本来就用这两个值构造 `csd-0`，所以裸 AAC 可以直接解。
+
+前 3 个「不是 ADTS」的载荷会把**前 12 个字节按十六进制打进日志**（只打 3 次），
+下一次不用再猜它到底是裸 AAC、带 AU 头，还是别的东西。
+
+单测：`a payload without an adts header is played as one access unit`、
+`an rfc3640 au header is stripped before the access unit`，ADTS 路径的旧用例全部保留。
