@@ -9,6 +9,8 @@ import com.shilapi.xcertplay.hicarauth.HiChainNative
 import com.shilapi.xcertplay.network.LocalOnlyHotspotManager
 import com.shilapi.xcertplay.network.WifiP2pChannels
 import com.shilapi.xcertplay.network.WifiP2pGroupManager
+import com.shilapi.xcertplay.network.WifiScanPause
+import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotManager
 import java.io.Closeable
@@ -189,6 +191,22 @@ class HiCarController(
     private val connections = AtomicInteger(0)
 
     private var hotspot: WirelessHotspotManager? = null
+
+    /**
+     * Stops the unit's own periodic Wi-Fi search while a Wi-Fi Direct group is up.
+     *
+     * A BYD unit whose Wi-Fi client is not joined to anything scans every band about every ten
+     * seconds, and each scan takes the single radio off the group's channel; the phone's video and
+     * audio packets sent meanwhile are simply lost, which is the stutter the reference project
+     * documents. `WifiScanPause` was written for the CarPlay sessions and then lost its only caller
+     * when CarPlay was removed (`007c518`), so the HiCar receiver sat on the same 5 GHz group without
+     * the protection; this field is that caller back.
+     *
+     * Only a Wi-Fi Direct group needs it: a local-only hotspot takes the unit's client down
+     * altogether, and a wired session has no Wi-Fi in the path. Nothing happens without approved
+     * network ADB — see `docs/SMOOTH_WIRELESS.md` §5.
+     */
+    private var scanPause: WifiScanPause? = null
     private var services: HiCarRfcommServices? = null
     private var advertiser: HiCarBleAdvertiser? = null
     private var probe: HiCarAdvertisementProbe? = null
@@ -697,6 +715,9 @@ class HiCarController(
         }
         wirelessWanted = wireless
         wifiWasOn = HiCarWifiRestore.snapshot(appContext)
+        // A previous run may have died holding the search pause: its journal is replayed here, on the
+        // pause's own worker, before this run opens anything. Cheap when there is nothing to recover.
+        WifiScanPause.restoreIfNeeded(appContext)
         // Registered once per run: the filter is protected, so it can only be registered while we
         // are alive, and the cooldown lives with it.
         redial = HiCarAutoReconnect(
@@ -836,6 +857,7 @@ class HiCarController(
         notifyKeysReady()
         runCatching { hotspot?.close() }
         hotspot = null
+        releaseNetworkSearch()
         liveNetwork?.authenticated = false
         liveNetwork = null
         liveOffer = null
@@ -1038,6 +1060,7 @@ class HiCarController(
         dmsdp = null
         runCatching { hotspot?.close() }
         hotspot = null
+        releaseNetworkSearch()
         liveOffer = null
         // The negotiator belongs to the access point; leaving it set would let a Wi-Fi frame be
         // answered with credentials for a group that is already gone.
@@ -1185,9 +1208,44 @@ class HiCarController(
             onLog("HiCar access point rejected: ${invalid.message}")
             return null
         }
+        holdNetworkSearch(info)
         report(HiCarStatus.NetworkReady(info.ssid, owner, info.backend.label))
         onLog("HiCar access point ready on ${info.bandLabel}, control port ${networkOffer.controlPort}")
         return networkOffer
+    }
+
+    /**
+     * Tells the unit to stop looking for other networks for as long as this group is up.
+     *
+     * The pause is a lease: `WifiScanPause.close` releases it, and the framework's own auto-join is
+     * restored then — not earlier, because a scan during a session is the problem, not after it.
+     * Called only once the offer is complete: an access point that fails the BSSID check must not
+     * leave a lease behind.
+     */
+    private fun holdNetworkSearch(info: WirelessHotspotInfo) {
+        releaseNetworkSearch()
+        if (info.backend != WirelessHotspotBackend.WIFI_P2P) {
+            onLog("wifi: ${info.backend.label} leaves the unit's own search alone")
+            return
+        }
+        if (!WifiScanPause.eligible(info.backend)) {
+            onLog(
+                "wifi: Android ${Build.VERSION.SDK_INT} gives no way to pause the unit's own search; " +
+                    "a scan every 10 s can stutter the picture",
+            )
+            return
+        }
+        WifiScanPause(appContext, onLog).also { pause ->
+            scanPause = pause
+            pause.pause()
+        }
+    }
+
+    /** Releases the search pause, if this round took one. Safe to call more than once. */
+    private fun releaseNetworkSearch() {
+        val pause = scanPause ?: return
+        scanPause = null
+        runCatching { pause.close() }
     }
 
     /**

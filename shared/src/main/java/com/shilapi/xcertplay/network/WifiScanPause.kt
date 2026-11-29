@@ -36,10 +36,20 @@ internal class WifiScanPause(
     private val owner = Any()
     @Volatile private var closed = false
 
-    /** Asynchronously stops the periodic scans; repeated calls are harmless. */
+    /**
+     * Whether this controller has already asked.
+     *
+     * The session object would treat a second acquire from the same owner as a no-op, but the ask
+     * still reaches the helper's queue, and on a head unit that is a shell process start for nothing.
+     * One controller, one request, one release.
+     */
+    private var asked = false
+
+    /** Asynchronously stops the periodic scans; repeated calls are harmless and cost nothing. */
     @Synchronized
     fun pause() {
-        if (closed) return
+        if (closed || asked) return
+        asked = true
         control.acquire(app, owner, { !closed }, log)
     }
 

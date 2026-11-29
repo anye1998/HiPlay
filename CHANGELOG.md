@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **Wireless: the unit's own 10 s network search is paused again during a Wi-Fi Direct group.** The
+  class was written for CarPlay and lost its only caller when CarPlay was removed (`007c518`), so
+  0.2.29 opened the same 5 GHz group with the scan still running — each scan takes a single-radio
+  unit off the group's channel and the phone's video and audio packets sent meanwhile are lost.
+  `HiCarController.holdNetworkSearch()` takes the lease once the offer is complete, both close paths
+  release it, and a run that died holding it is recovered at the next start. Gated as before: Wi-Fi
+  Direct only, Android 7.1+, approved network ADB, and a log line either way
+  (`scans paused=true reason=done api=29`). Two unit tests pin the eligibility rules and that the
+  lease is taken once and released once. **Not yet verified over the air** — the wireless path has
+  not connected on this unit.
 - **0.2.29 (48) verified on the car: guidance and music are separate again.** The 19:52 log shows
   `media lane started … 自动` and `navigation lane started … 声道 14`, then both lanes writing at once
   (`800 PCM block(s) on media` beside `800 PCM block(s) on navigation`) with `0 lost, 0 duplicate`
