@@ -17,24 +17,10 @@ import android.content.Context
 enum class HiCarWindowMode(
     /** The value written to preferences; never the enum name, so a rename cannot lose a setting. */
     val stored: String,
-    val title: String,
-    val detail: String,
 ) {
-    FULLSCREEN(
-        stored = "fullscreen",
-        title = "全屏显示",
-        detail = "隐藏状态栏和底部导航栏，画面占满整块屏幕",
-    ),
-    STATUS_BAR(
-        stored = "status_bar",
-        title = "显示状态栏",
-        detail = "保留顶部状态栏，底部导航栏隐藏",
-    ),
-    STATUS_BAR_AND_NAVIGATION(
-        stored = "status_bar_navigation",
-        title = "显示状态栏和底部导航栏",
-        detail = "两条系统栏都保留，画面区域相应缩小",
-    ),
+    FULLSCREEN(stored = "fullscreen"),
+    STATUS_BAR(stored = "status_bar"),
+    STATUS_BAR_AND_NAVIGATION(stored = "status_bar_navigation"),
     ;
 
     val showsStatusBar: Boolean get() = this != FULLSCREEN

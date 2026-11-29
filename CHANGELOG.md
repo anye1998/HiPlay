@@ -1,5 +1,17 @@
 # Unreleased — HiCar only
 
+- **UI copy moved into `strings.xml`, and the screens stopped carrying their own copy.** Both screens
+  now read 199 strings from `common/res/values/strings.xml`, which is the default locale — a head unit
+  booting in English still shows the Chinese labels rather than blanks. Three option enums dropped
+  their `title`/`detail` fields (`HiCarWindowMode`, `HiCarVideoQuality`, `HiCarFrameRateMode`): the
+  words a driver reads live in `ui/HiCarOptionText.kt`, and one of them had been printing Chinese into
+  the English log line `display: window mode … (全屏显示)`. `HiCarSpeedStatus` no longer formats a
+  sentence either — its tests now assert the numbers (`82.4`, `5.4`) instead of pinning copy.
+  Spacing became `ui/UiSpace.kt` (nine named gaps) and `UiSize.qr`; thirty `.dp` literals with ten
+  different values had no names before. The About text was wrong and is fixed: it claimed the wireless
+  link was already connected on a car, when only the cable has been.
+- **A Robolectric test draws the settings sheet**, with the speed curve on and off: every format
+  string is executed, so a `%1$d` handed a `Double` fails here rather than in front of the driver.
 - **Wireless: the unit's own 10 s network search is paused again during a Wi-Fi Direct group.** The
   class was written for CarPlay and lost its only caller when CarPlay was removed (`007c518`), so
   0.2.29 opened the same 5 GHz group with the scan still running — each scan takes a single-radio

@@ -29,8 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
+import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
 import com.shilapi.xcertplay.hicar.HiCarFrameRateMode
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
@@ -39,6 +40,13 @@ import com.shilapi.xcertplay.hicar.HiCarVideoQuality
 import com.shilapi.xcertplay.hicar.HiCarVideoSettings
 import com.shilapi.xcertplay.hicar.HiCarVideoSettingsStore
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
+import com.shilapi.xcertplay.ui.UiSpace
+import com.shilapi.xcertplay.ui.frameRateDetail
+import com.shilapi.xcertplay.ui.frameRateTitle
+import com.shilapi.xcertplay.ui.videoQualityDetail
+import com.shilapi.xcertplay.ui.videoQualityTitle
+import com.shilapi.xcertplay.ui.windowModeDetail
+import com.shilapi.xcertplay.ui.windowModeTitle
 import kotlin.math.roundToInt
 
 /**
@@ -54,6 +62,9 @@ import kotlin.math.roundToInt
  *
  * The connection and diagnostic blocks are slots: they hold state (the pin, the log) that belongs to
  * the activity, and copying it here would mean two places to keep in step.
+ *
+ * Every word on screen comes from `res/values/strings.xml`; the numbers come from [UiSpace]. The
+ * option names used to live on the enums themselves, which is why one of them reached the log.
  */
 @Composable
 internal fun HiCarSettingsScreen(
@@ -83,101 +94,93 @@ internal fun HiCarSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = UiSpace.screen, vertical = UiSpace.block),
+            verticalArrangement = Arrangement.spacedBy(UiSpace.group),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("设置", style = MaterialTheme.typography.headlineSmall)
-                Button(onClick = onClose) { Text("返回") }
+                Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
+                Button(onClick = onClose) { Text(stringResource(R.string.action_close)) }
             }
             Text(
-                "这里的改动立即生效：改显示方式，画面会重新缩放；改车速音量，正在播放的音乐马上按新参数处理，" +
-                    "不需要断开重连。",
+                stringResource(R.string.settings_intro),
                 style = MaterialTheme.typography.bodySmall,
             )
 
-            Section("显示")
+            Section(stringResource(R.string.section_display))
             for (mode in HiCarWindowMode.values()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onWindowMode(mode) }
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = UiSpace.snug),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = windowMode == mode, onClick = { onWindowMode(mode) })
                     Column {
-                        Text(mode.title, style = MaterialTheme.typography.bodyLarge)
-                        Text(mode.detail, style = MaterialTheme.typography.bodySmall)
+                        Text(windowModeTitle(mode), style = MaterialTheme.typography.bodyLarge)
+                        Text(windowModeDetail(mode), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             Text(
-                "画面始终按手机的宽高比等比缩放，不会被拉伸。保留系统栏时，画面会被挤小一点，" +
-                    "但不会被系统栏盖住。",
+                stringResource(R.string.settings_display_help),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "手机的画面尺寸是在连接建立时一次性谈定的（RTSP 握手里的 his_video_formats），" +
-                    "这个协议没有「现在换一个尺寸重编」的消息，所以连接中开关系统栏只会重新排布窗口、" +
-                    "等比缩放，不会让手机重新编码。下次连接会按当前剩余区域协商（例如打开状态栏后是 " +
-                    "1920×1032，而不是 16:9 的 1920×1080）；手机如果坚持自己的比例，仍然会留一点黑边。",
+                stringResource(R.string.settings_video_negotiation_help),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (inSession) {
-                Button(onClick = onReapplyDisplay) { Text("按当前区域重新取画面（会重连）") }
+                Button(onClick = onReapplyDisplay) { Text(stringResource(R.string.action_reapply_display)) }
                 Text(
-                    "会停止并重新开始接收端，手机上正在播放的声音和通话会中断，已配对的手机会自动回连。",
+                    stringResource(R.string.settings_reapply_warning),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
 
-            Section("画面质量")
+            Section(stringResource(R.string.section_video))
             VideoQuality(video = video, onChange = onVideo)
 
-            Section("声音")
+            Section(stringResource(R.string.section_audio))
             SpeedVolume(speed = speed, status = speedStatus, onChange = onSpeed)
             AudioChannels(audio = audio, onChange = onAudio, onPreviewMedia = onPreviewMedia, onPreviewNavigation = onPreviewNavigation)
 
-            Section("按键")
+            Section(stringResource(R.string.section_keys))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("方向盘按键转给手机", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.switch_media_keys_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "上一首、下一首、播放暂停按的是手机的音乐，不是车机自己的收音机",
+                        stringResource(R.string.switch_media_keys_detail),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 Switch(checked = mediaKeys, onCheckedChange = onMediaKeys)
             }
             Text(
-                "这条要手机配合：只有它在这次连接里声明了按键事件，车机才发得出去——" +
-                    "日志里会有一行写手机选了什么，选不到时方向盘仍然归车机。关掉这个开关，按键立刻交还车机。",
+                stringResource(R.string.switch_media_keys_note),
                 style = MaterialTheme.typography.bodySmall,
             )
 
-            Section("连接")
+            Section(stringResource(R.string.section_connection))
             connection()
 
-            Section("诊断")
+            Section(stringResource(R.string.section_diagnostics))
             diagnostics()
 
-            Section("关于")
+            Section(stringResource(R.string.section_about))
             Text(
-                "HiCar 接收端（实验）。无线链路（5 GHz 热点 + 蓝牙认证）已实车连通；方向盘按键、" +
-                    "多指触控、随速音量、画面档位、扫码配对已加入。多指触控与有线连接还没有实车验证，" +
-                    "相关设置标了「实验」。HUD 与仪表盘输出未实现。",
+                stringResource(R.string.about_body),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Box(Modifier.height(16.dp))
+            Box(Modifier.height(UiSpace.block))
         }
     }
 }
@@ -203,12 +206,12 @@ private fun VideoQuality(video: HiCarVideoSettings, onChange: (HiCarVideoSetting
                 onClick = { onChange(video.copy(quality = quality)) },
             )
             Column {
-                Text(quality.title, style = MaterialTheme.typography.bodyLarge)
-                Text(quality.detail, style = MaterialTheme.typography.bodySmall)
+                Text(videoQualityTitle(quality), style = MaterialTheme.typography.bodyLarge)
+                Text(videoQualityDetail(quality), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
-    Text("帧率", style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.label_frame_rate), style = MaterialTheme.typography.bodyLarge)
     for (mode in HiCarFrameRateMode.values()) {
         Row(
             modifier = Modifier
@@ -221,12 +224,12 @@ private fun VideoQuality(video: HiCarVideoSettings, onChange: (HiCarVideoSetting
                 onClick = { onChange(video.copy(frameRate = mode)) },
             )
             Column {
-                Text(mode.title, style = MaterialTheme.typography.bodyMedium)
-                Text(mode.detail, style = MaterialTheme.typography.bodySmall)
+                Text(frameRateTitle(mode), style = MaterialTheme.typography.bodyMedium)
+                Text(frameRateDetail(mode), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
-    Text("界面大小", style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.label_interface_scale), style = MaterialTheme.typography.bodyLarge)
     for (scale in HiCarVideoSettingsStore.INTERFACE_SCALES) {
         Row(
             modifier = Modifier
@@ -245,27 +248,31 @@ private fun VideoQuality(video: HiCarVideoSettings, onChange: (HiCarVideoSetting
         }
     }
     Text(
-        "这三项在连接建立时一次性告诉手机，改动从下次连接开始生效（连接中改会让当前会话保持原样）。" +
-            "清晰度降低分辨率与码率；帧率跟随屏幕时，60 Hz 屏要 60 帧，90/120 Hz 依次提高。" +
-            "界面大小只影响手机怎么排版：改小是图标和字跟着变小、一屏装下更多内容，不是把画面缩小。",
+        stringResource(R.string.settings_video_help),
         style = MaterialTheme.typography.bodySmall,
     )
 }
 
 /** The four choices, in words a driver can act on. */
-private fun interfaceScaleTitle(scale: Float): String = when {
-    scale < 0.8f -> "更小"
-    scale < 1f -> "较小"
-    scale > 1f -> "较大"
-    else -> "标准（与车机自带菜单一样大）"
-}
+@Composable
+private fun interfaceScaleTitle(scale: Float): String = stringResource(
+    when {
+        scale < 0.8f -> R.string.interface_scale_smallest
+        scale < 1f -> R.string.interface_scale_smaller
+        scale > 1f -> R.string.interface_scale_larger
+        else -> R.string.interface_scale_standard
+    },
+)
 
-private fun interfaceScaleDetail(scale: Float): String = when {
-    scale < 0.8f -> "图标和字最小，一屏内容最多；字太小时不容易点准"
-    scale < 1f -> "比车机菜单小一档，常用的一屏能多放一行"
-    scale > 1f -> "比车机菜单大一档；看着轻松，但一屏内容会少"
-    else -> "手机按车机自身屏幕密度排版，和车机自带界面的字号、图标大小对齐"
-}
+@Composable
+private fun interfaceScaleDetail(scale: Float): String = stringResource(
+    when {
+        scale < 0.8f -> R.string.interface_scale_detail_smallest
+        scale < 1f -> R.string.interface_scale_detail_smaller
+        scale > 1f -> R.string.interface_scale_detail_larger
+        else -> R.string.interface_scale_detail_standard
+    },
+)
 
 /**
  * Which head unit channel music and guidance go to.
@@ -284,27 +291,25 @@ private fun AudioChannels(
     onPreviewNavigation: () -> Unit,
 ) {
     Text(
-        "车机自己的导航声道一般不在标准列表里（大多是 11 及以上的编号）。不确定就留在「自动」，" +
-            "再用下面的试听确认这个编号到底从哪个喇叭出来。",
+        stringResource(R.string.settings_channel_help),
         style = MaterialTheme.typography.bodySmall,
     )
     ChannelRow(
-        label = "音乐声道",
+        label = stringResource(R.string.label_music_channel),
         value = audio.mediaStream,
         onChange = { onChange(audio.copy(mediaStream = it)) },
     )
     ChannelRow(
-        label = "导航声道",
+        label = stringResource(R.string.label_navigation_channel),
         value = audio.navigationStream,
         onChange = { onChange(audio.copy(navigationStream = it)) },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onPreviewMedia) { Text("试听音乐声道") }
-        TextButton(onClick = onPreviewNavigation) { Text("试听导航声道") }
+    Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+        TextButton(onClick = onPreviewMedia) { Text(stringResource(R.string.action_preview_music)) }
+        TextButton(onClick = onPreviewNavigation) { Text(stringResource(R.string.action_preview_navigation)) }
     }
     Text(
-        "导航播报时，音乐会被压低到约三分之一，而不是和播报抢焦点；播报结束后自动恢复。" +
-            "这条只在手机把导航单独分出来时有效，混在音乐里的导航只能整条压低。",
+        stringResource(R.string.settings_mixing_help),
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -313,7 +318,7 @@ private fun AudioChannels(
 private fun ChannelRow(label: String, value: Int, onChange: (Int) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "$label：${HiCarAudioSettings.label(value)}",
+            stringResource(R.string.channel_row_value, label, HiCarAudioSettings.label(value)),
             style = MaterialTheme.typography.bodyMedium,
         )
         Slider(
@@ -354,9 +359,9 @@ private fun SpeedVolume(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("音乐随车速增大", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.switch_speed_volume_title), style = MaterialTheme.typography.bodyLarge)
             Text(
-                "在接收端里放大或缩小声音的采样，不改车机和手机的音量",
+                stringResource(R.string.switch_speed_volume_detail),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -368,20 +373,24 @@ private fun SpeedVolume(
 
     if (!local.enabled) {
         Text(
-            "开启后：低速不增益，${local.startKmh.roundToInt()} km/h 起逐渐变响，" +
-                "${local.fullKmh.roundToInt()} km/h 达到 +${local.maxGainDb.roundToInt()} dB。",
+            stringResource(
+                R.string.speed_curve_summary,
+                local.startKmh.roundToInt(),
+                local.fullKmh.roundToInt(),
+                local.maxGainDb.roundToInt(),
+            ),
             style = MaterialTheme.typography.bodySmall,
         )
         return
     }
 
     SliderRow(
-        label = "起始速度",
+        label = stringResource(R.string.label_start_speed),
         value = local.startKmh.toFloat(),
         range = HiCarSpeedVolumeSettings.MIN_START_KMH.toFloat()..
             HiCarSpeedVolumeSettings.MAX_START_KMH.toFloat(),
         suffix = "km/h",
-        detail = "低于这个速度不增益：等红灯、倒车、停车时音乐保持原样",
+        detail = stringResource(R.string.detail_start_speed),
     ) { value ->
         val start = value.roundToInt().toDouble()
         // The ceiling has to stay above the start, or the curve's own check would throw.
@@ -389,71 +398,74 @@ private fun SpeedVolume(
     }
 
     SliderRow(
-        label = "满档速度",
+        label = stringResource(R.string.label_full_speed),
         value = local.fullKmh.toFloat(),
         range = HiCarSpeedVolumeSettings.MIN_FULL_KMH.toFloat()..
             HiCarSpeedVolumeSettings.MAX_FULL_KMH.toFloat(),
         suffix = "km/h",
-        detail = "到这里增益达到上限，再快也不会更响",
+        detail = stringResource(R.string.detail_full_speed),
     ) { value ->
         apply(local.copy(fullKmh = maxOf(value.roundToInt().toDouble(), local.startKmh + 10.0)))
     }
 
     SliderRow(
-        label = "最大增益",
+        label = stringResource(R.string.label_max_gain),
         value = local.maxGainDb.toFloat(),
         range = 0f..HiCarSpeedVolumeSettings.MAX_GAIN_DB.toFloat(),
         suffix = "dB",
-        detail = "10 dB 大约是听感上响一倍；超过 12 dB 容易掩盖导航提示",
+        detail = stringResource(R.string.detail_max_gain),
     ) { value ->
         apply(local.copy(maxGainDb = value.roundToInt().toDouble()))
     }
 
-    Text("也跟着变响的通道", style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.label_gain_channels), style = MaterialTheme.typography.bodyLarge)
     GainToggle(
-        title = "导航播报",
-        detail = "高速上风噪和胎噪会盖住播报；关掉后导航保持手机给的音量",
+        title = stringResource(R.string.switch_gain_navigation),
+        detail = stringResource(R.string.detail_gain_navigation),
         checked = local.navigationGain,
         onChange = { apply(local.copy(navigationGain = it)) },
     )
     GainToggle(
-        title = "通话",
-        detail = "关掉后通话音量交给手机和车机自己的免提处理，避免放大后回声",
+        title = stringResource(R.string.switch_gain_call),
+        detail = stringResource(R.string.detail_gain_call),
         checked = local.callGain,
         onChange = { apply(local.copy(callGain = it)) },
     )
 
-    Text("当前速度来源", style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.label_current_speed_source), style = MaterialTheme.typography.bodyLarge)
     MonoLine(
-        status.sourceLabel,
+        stringResource(
+            R.string.speed_now,
+            status.speedKmh,
+            speedSourceShort(status.source),
+            status.gainDb,
+        ),
         color = if (status.running) MaterialTheme.colorScheme.primary else Color.Unspecified,
     )
-    Text(status.describe(), style = MaterialTheme.typography.bodySmall)
     Text(
-        "车辆总线：${vehicleLine(status, local.source)}",
+        stringResource(R.string.speed_source_vehicle_line, vehicleLine(status, local.source)),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
-        "定位：" + when {
-            status.locationAvailable -> "已启动"
+        stringResource(R.string.speed_source_location_prefix) + when {
+            status.locationAvailable -> stringResource(R.string.speed_location_started)
             status.locationError != null -> status.locationError ?: ""
-            local.source == HiCarSpeedVolumeSettings.Source.VEHICLE -> "未启用（只用车辆总线）"
-            !status.running -> "未启用"
-            else -> "等待定位"
+            local.source == HiCarSpeedVolumeSettings.Source.VEHICLE -> stringResource(R.string.speed_location_disabled_vehicle)
+            !status.running -> stringResource(R.string.speed_location_disabled)
+            else -> stringResource(R.string.speed_location_waiting)
         },
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
-        "这里显示的是本次连接里真正在用的来源，不是上面选的偏好：选了「自动」但车机总线读不到轮速时，" +
-            "会显示定位；两者都断了会显示「保持最后速度」，约 45 秒后淡回不增益。",
+        stringResource(R.string.settings_speed_source_help),
         style = MaterialTheme.typography.bodySmall,
     )
 
-    Text("速度来源", style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.label_speed_source), style = MaterialTheme.typography.bodyLarge)
     val sources = listOf(
-        HiCarSpeedVolumeSettings.Source.AUTO to "自动（优先车机总线，取不到就用定位）",
-        HiCarSpeedVolumeSettings.Source.VEHICLE to "只用车辆总线（隧道里也有效）",
-        HiCarSpeedVolumeSettings.Source.LOCATION to "只用定位（不需要 root 或 adb）",
+        HiCarSpeedVolumeSettings.Source.AUTO to stringResource(R.string.speed_source_auto),
+        HiCarSpeedVolumeSettings.Source.VEHICLE to stringResource(R.string.speed_source_vehicle),
+        HiCarSpeedVolumeSettings.Source.LOCATION to stringResource(R.string.speed_source_location),
     )
     for ((source, label) in sources) {
         Row(
@@ -467,8 +479,7 @@ private fun SpeedVolume(
         }
     }
     Text(
-        "定位在隧道、地下车库没有卫星信号。接收端会保持最后一次读到的速度约 45 秒，" +
-            "之后按每秒 4 km/h 淡回不增益，而不是把速度当成 0 —— 否则一出隧道就会突兀地变响。",
+        stringResource(R.string.settings_location_help),
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -500,16 +511,29 @@ private fun GainToggle(
 }
 
 /** What the car-bus half of the status means in one phrase. */
+@Composable
 private fun vehicleLine(
     status: HiCarSpeedStatus,
     source: HiCarSpeedVolumeSettings.Source,
 ): String = when {
-    source == HiCarSpeedVolumeSettings.Source.LOCATION -> "未启用（只用定位）"
-    !status.running -> "未启用"
-    status.vehicleError != null -> "不可用（${status.vehicleError}）"
-    status.vehicleAvailable -> "已读到轮速"
-    else -> "等待轮速"
+    source == HiCarSpeedVolumeSettings.Source.LOCATION -> stringResource(R.string.vehicle_disabled_location)
+    !status.running -> stringResource(R.string.vehicle_disabled)
+    status.vehicleError != null -> stringResource(R.string.vehicle_unavailable_reason, status.vehicleError ?: "")
+    status.vehicleAvailable -> stringResource(R.string.vehicle_speed_read)
+    else -> stringResource(R.string.vehicle_speed_waiting)
 }
+
+/** The source's name on its own, for the sentence above. */
+@Composable
+private fun speedSourceShort(source: HiCarSpeedStatus.Source): String = stringResource(
+    when (source) {
+        HiCarSpeedStatus.Source.OFF -> R.string.source_off_short
+        HiCarSpeedStatus.Source.VEHICLE -> R.string.source_vehicle_short
+        HiCarSpeedStatus.Source.LOCATION -> R.string.source_location_short
+        HiCarSpeedStatus.Source.HELD -> R.string.source_held_short
+        HiCarSpeedStatus.Source.NONE -> R.string.source_none_short
+    },
+)
 
 @Composable
 private fun SliderRow(
@@ -525,7 +549,10 @@ private fun SliderRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("$label：${value.roundToInt()} $suffix", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.slider_row_value, label, value.roundToInt(), suffix),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -539,13 +566,13 @@ private fun SliderRow(
 /** A heading with a rule under it: the sections have no cards, so the rule is what separates them. */
 @Composable
 internal fun Section(title: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = UiSpace.row)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp)
-                .height(1.dp)
+                .padding(top = UiSpace.tight)
+                .height(UiSpace.hairline)
                 .background(MaterialTheme.colorScheme.outlineVariant),
         )
     }

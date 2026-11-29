@@ -15,8 +15,6 @@ import kotlin.math.roundToInt
 enum class HiCarVideoQuality(
     /** The value written to preferences; never the enum name, so a rename cannot lose a setting. */
     val stored: String,
-    val title: String,
-    val detail: String,
     /** Ceiling for the offered picture; the screen can still make it smaller. */
     val maxWidth: Int,
     val maxHeight: Int,
@@ -25,24 +23,18 @@ enum class HiCarVideoQuality(
 ) {
     SMOOTH(
         stored = "smooth",
-        title = "流畅",
-        detail = "最多 720p，码率低：老车机或热点信号弱时更稳",
         maxWidth = 1280,
         maxHeight = 720,
         baseBitrate = 1_200_000,
     ),
     BALANCED(
         stored = "balanced",
-        title = "标准",
-        detail = "按屏幕能显示的最大档，最高 1080p",
         maxWidth = HiCarDisplaySize.FULL_HD_WIDTH,
         maxHeight = HiCarDisplaySize.FULL_HD_HEIGHT,
         baseBitrate = 2_000_000,
     ),
     SHARP(
         stored = "sharp",
-        title = "清晰",
-        detail = "同样分辨率下提高码率，文字和小图标更锐利",
         maxWidth = HiCarDisplaySize.FULL_HD_WIDTH,
         maxHeight = HiCarDisplaySize.FULL_HD_HEIGHT,
         baseBitrate = 3_200_000,
@@ -56,21 +48,15 @@ enum class HiCarVideoQuality(
 }
 
 /** Whether the phone is asked to encode at a fixed rate or at whatever the screen refreshes. */
-enum class HiCarFrameRateMode(val stored: String, val title: String, val detail: String) {
+enum class HiCarFrameRateMode(val stored: String) {
     FOLLOW_DISPLAY(
         stored = "display",
-        title = "跟随屏幕刷新率",
-        detail = "60 Hz 屏幕要 60 帧，90/120 Hz 依次提高；帧率越高越顺，也更耗电",
     ),
     FPS_30(
         stored = "30",
-        title = "固定 30 帧",
-        detail = "最省带宽，滚动和动画会顿一点",
     ),
     FPS_60(
         stored = "60",
-        title = "固定 60 帧",
-        detail = "屏幕不到 60 Hz 时也用 60 帧，画面更顺",
     ),
     ;
 

@@ -73,10 +73,12 @@ CarPlay 的资源里，随 `007c518` 一起删掉了。
 4. **两个巨型文件**：`HiCarController` 2,322 行（协议 + 网络 + 会话 + 策略）、`HiCarHostActivity` 2,326 行
    （连接页 + 会话页 + 设置分区 + 诊断 + 会话编排）。界面重做时 Activity 必须拆，否则每加一个控件都在
    2,000 行文件里改。
-5. **文案全部硬编码**：`HiCarHostActivity` 141 处、`HiCarSettingsScreen` 83 处中文字面量；`strings.xml`
-   只有 2 条（`app_name`、无障碍标签）。后果已经出现：同一句状态在不同页面各写一遍，改一处漏一处。
-6. **尺寸没有 token**：两个界面文件里 10 个不同 `.dp` 值、30 处直接引用，没有 `dimens.xml` 或
-   `UiTokens`。按钮偏大那次改动就是在这些散落的数字上做的。
+5. ~~**文案全部硬编码**~~ **已完成（2026-11-29）**：两个界面的中文全部进
+   `common/res/values/strings.xml`（199 条，默认语言即简体中文）；三个选项枚举去掉 `title`/`detail`，
+   文案集中到 `ui/HiCarOptionText.kt`——顺带修掉一处中文漏进英文日志（`window mode … (全屏显示)`）；
+   `HiCarSpeedStatus` 不再拼句子，测试改为断言数字。UI 代码里只剩 1 条含中文的字面量，是那句引用按钮名的英文日志。
+6. ~~**尺寸没有 token**~~ **已完成（2026-11-29）**：`ui/UiSpace.kt` 九个具名间距 + `UiSize.qr`，
+   两个界面的 `.dp` 字面量全部替换（值未变，只改名，视觉留给下一步）。
 7. **界面零测试**：`common` 的 17 个测试全是审计/导出/路径/日志，没有任何 Compose 渲染或交互测试。
 
 ### P2 记录在案
@@ -123,6 +125,7 @@ CarPlay 的资源里，随 `007c518` 一起删掉了。
 
 - `HiCarHostActivity:838` 有线链路文案改为「已在车上跑通」。
 - `docs/HICAR_WIRED.md` 加「现行结论（2026-11-29 19:52）」，说明上文"未验证"是历史记录。
+- 文案资源化与尺寸 token 化（见 P1-5、P1-6）；新增 `HiCarSettingsScreenTest` 渲染设置页两种状态。
 - 删除 `:automotive` 模块、三个零引用类（保留被用到的异常类型）、Car App 依赖与未使用资源；
   同步 `README.md`、`docs/HICAR_RECON.md`（模块表原本还写着 AirPlay/iAP2/`samples`）、`docs/BUILD.md`、
   `docs/HOTSPOT_JOIN_VALIDATION.md` 的过时命令。清理后：单测 314 项全绿、lint 0 条、APK 可构建。

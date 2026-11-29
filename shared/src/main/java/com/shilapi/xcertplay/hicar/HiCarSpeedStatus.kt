@@ -46,21 +46,4 @@ data class HiCarSpeedStatus(
         NONE,
     }
 
-    val sourceLabel: String
-        get() = when (source) {
-            Source.OFF -> "未启用"
-            Source.VEHICLE -> "车辆总线（轮速）"
-            Source.LOCATION -> "定位（GPS/北斗）"
-            Source.HELD -> "保持最后速度（信号中断）"
-            Source.NONE -> "暂无可用速度"
-        }
-
-    /** One line a driver can read without interpreting the fields. */
-    fun describe(): String = when {
-        !running -> "接收端未运行，或车速增益没有开启；连接手机并打开开关后，这里会显示实时来源。"
-        source == Source.NONE -> "已开启，但还没有速度读数：" + listOfNotNull(vehicleError, locationError)
-            .ifEmpty { listOf("两个来源都还没有数据") }
-            .joinToString("；")
-        else -> "%.0f km/h，来源 %s，当前增益 %+.1f dB".format(speedKmh, sourceLabel, gainDb)
-    }
 }

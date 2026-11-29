@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.hicar
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -147,19 +148,18 @@ class HiCarPcmGainTest {
     }
 }
 
-/** What the settings page prints, and the switches that decide which lanes follow the curve. */
+/** The numbers the settings page formats, and the switches that decide which lanes follow the curve. */
 class HiCarSpeedStatusTest {
     @Test
-    fun `a stopped receiver says so instead of showing a speed`() {
+    fun `a stopped receiver reports no source and no speed`() {
         val status = HiCarSpeedStatus()
+        assertFalse(status.running)
         assertEquals(HiCarSpeedStatus.Source.OFF, status.source)
-        assertEquals("未启用", status.sourceLabel)
-        assertTrue(status.describe().contains("未运行"))
-        assertTrue(status.describe().contains("开启"))
+        assertEquals(0.0, status.speedKmh, 0.0)
     }
 
     @Test
-    fun `a live fix names the source that answered`() {
+    fun `a live fix carries the source that answered`() {
         val status = HiCarSpeedStatus(
             running = true,
             source = HiCarSpeedStatus.Source.VEHICLE,
@@ -167,21 +167,21 @@ class HiCarSpeedStatusTest {
             gainDb = 5.4,
             vehicleAvailable = true,
         )
-        assertEquals("车辆总线（轮速）", status.sourceLabel)
-        assertEquals("82 km/h，来源 车辆总线（轮速），当前增益 +5.4 dB", status.describe())
+        assertEquals(HiCarSpeedStatus.Source.VEHICLE, status.source)
+        assertEquals(82.4, status.speedKmh, 0.0)
+        assertEquals(5.4, status.gainDb, 0.0)
     }
 
     @Test
-    fun `no fix explains both sources instead of pretending to be zero`() {
+    fun `no fix keeps both reasons for a report`() {
         val status = HiCarSpeedStatus(
             running = true,
             source = HiCarSpeedStatus.Source.NONE,
             vehicleError = "SecurityException",
-            locationError = "定位不可用",
+            locationError = "Location unavailable",
         )
-        val line = status.describe()
-        assertTrue(line, line.contains("SecurityException"))
-        assertTrue(line, line.contains("定位不可用"))
+        assertEquals("SecurityException", status.vehicleError)
+        assertEquals("Location unavailable", status.locationError)
     }
 
     @Test

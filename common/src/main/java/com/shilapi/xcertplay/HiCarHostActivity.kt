@@ -62,9 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -74,6 +74,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.shilapi.xcertplay.adb.AdbKeys
 import com.shilapi.xcertplay.adb.LocalAdb
 import com.shilapi.xcertplay.hud.BydAdbAccess
+import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.hicar.HiCarAdvertisementProbe
 import com.shilapi.xcertplay.hicar.HiCarController
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
@@ -101,6 +102,8 @@ import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
 import com.shilapi.xcertplay.hicar.HiCarStatus
 import com.shilapi.xcertplay.hicar.HiCarVideoFit
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
+import com.shilapi.xcertplay.ui.UiSize
+import com.shilapi.xcertplay.ui.UiSpace
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,11 +125,10 @@ import java.util.Locale
  * Everything is drawn by this activity rather than by a second one: a settings activity in front
  * would pause this one, and a paused surface is where a mirrored picture goes black.
  *
- * Copy is Simplified Chinese on purpose, and hardcoded rather than taken from `strings.xml`: this is
- * a bring-up surface for the person holding the head unit, and the labels must read the same no matter
- * which locale the ROM is set to (a head unit that boots in English must not hide the one screen that
- * explains why pairing failed). Moving them into resources would also mean translating every new label
- * into the locale folders `JapaneseTranslationsTest` and `TraditionalChineseTranslationsTest` enforce.
+ * Copy is Simplified Chinese on purpose, and lives in `res/values/strings.xml` — the default locale,
+ * so a unit that boots in English still shows the Chinese labels rather than blanks. Keeping it in
+ * one file is what stops a sentence from drifting away from the behaviour it describes: the wired
+ * setting said "never run on a car" for two days after the cable had started working.
  *
  * The log lines stay English: they are protocol evidence, quoted verbatim in
  * `docs/HICAR_MIGRATION.md`, and read by whoever parses the exported report.
@@ -537,40 +539,39 @@ class HiCarHostActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(UiSpace.screen),
+            verticalArrangement = Arrangement.spacedBy(UiSpace.section),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("HiCar 接收端", style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = { settingsOpen = true }) { Text("设置") }
+                Text(stringResource(R.string.app_title), style = MaterialTheme.typography.headlineSmall)
+                TextButton(onClick = { settingsOpen = true }) { Text(stringResource(R.string.action_settings)) }
             }
-            Text("状态：${describe(status)}", style = MaterialTheme.typography.titleSmall)
-            Text("连接码", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.setup_status, describe(status)), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.setup_code_label), style = MaterialTheme.typography.bodyMedium)
             Text(
                 pin,
                 style = MaterialTheme.typography.displayMedium,
                 fontFamily = FontFamily.Monospace,
             )
             Text(
-                "手机弹出 HiCar 提示后输入这 6 位。每按一次「重置配对」连接码就会换新，" +
-                    "以这里显示的为准。",
+                stringResource(R.string.setup_code_help),
                 style = MaterialTheme.typography.bodySmall,
             )
             // Only once the wireless half is actually on air: a QR code offered while the receiver is
             // idle (or while a cable-only run is waiting) sends the phone to a car that is not
             // advertising, and the failure looks like a bad code rather than a switched-off radio.
             if (running && wirelessOn) PairingCode()
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.section)) {
                 Button(onClick = ::toggle, enabled = model.length == 8) {
                     Text(
                         when {
-                            !running -> "开始"
-                            wirelessOn -> "停止无线"
-                            else -> "开始无线"
+                            !running -> stringResource(R.string.action_start)
+                            wirelessOn -> stringResource(R.string.action_stop_wireless)
+                            else -> stringResource(R.string.action_start_wireless)
                         },
                     )
                 }
@@ -582,18 +583,16 @@ class HiCarHostActivity : ComponentActivity() {
                 // with nowhere to dial. Named as the platform names it, because the name changes with
                 // the Android version (Location below 13, Nearby devices from 13).
                 Text(
-                    "还差权限：${missingNow.joinToString { it.substringAfterLast('.') }}。" +
-                        "开热点和扫蓝牙都要它，没有它手机能连上但拿不到网络。" +
-                        "点上面的按钮会弹授权，选「允许」；如果已经点过拒绝，就点下面这个进系统设置打开。",
+                    stringResource(R.string.setup_permission_missing, missingNow.joinToString { it.substringAfterLast('.') }),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(onClick = ::openAppPermissionSettings) { Text("打开应用权限") }
+                TextButton(onClick = ::openAppPermissionSettings) { Text(stringResource(R.string.action_open_app_permissions)) }
             }
             Text(
                 if (running) {
-                    "这个按钮只管无线：插着数据线时，有线连接由数据线自己维持，按「停止无线」不会中断画面。"
+                    stringResource(R.string.setup_stop_note)
                 } else {
-                    "插上数据线会自动启动接收端并优先走有线；不插线时点「开始」走无线。"
+                    stringResource(R.string.setup_start_note)
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -601,12 +600,10 @@ class HiCarHostActivity : ComponentActivity() {
             // the opposite of the advice we had been giving (delete the phone's record / rotate the
             // identity), so it goes where a first-run driver cannot miss it.
             Text(
-                "首次使用：先在车机和手机的「系统蓝牙设置」里完成一次普通配对，再回来点「开始」。" +
-                    "配对成功之后不要反复删记录或按「重置配对」——重置只清车机，清不掉手机里的记录，" +
-                    "两边状态不一致会一直报认证失败。",
+                stringResource(R.string.setup_pairing_help),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Section("最近日志")
+            Section(stringResource(R.string.section_recent_log))
             // A plain column, not a lazy list: this screen already scrolls as a whole, and a nested
             // lazy list inside a vertical scroll would be measured with an infinite height.
             for (line in log.takeLast(SETUP_LOG_LINES)) {
@@ -637,21 +634,20 @@ class HiCarHostActivity : ComponentActivity() {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "配对二维码",
+                contentDescription = stringResource(R.string.qr_content_description),
                 modifier = Modifier
                     .size(QR_SIZE)
                     .background(Color.White)
-                    .padding(4.dp),
+                    .padding(UiSpace.tight),
             )
             Text(
-                "手机扫描这辆车：扫码会带上车型、蓝牙地址和这 6 位连接码，不用手输。" +
-                    "码里不包含手机的任何信息，换一台手机重扫即可。",
+                stringResource(R.string.qr_help),
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
             val why = HiCarPairingCode.problem(model, btAddress, pin, name)
             if (why != null) {
-                Text("二维码暂不可用：$why", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.qr_unavailable, why), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -676,30 +672,30 @@ class HiCarHostActivity : ComponentActivity() {
                 color = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(UiSpace.row)
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = UiSpace.row, vertical = UiSpace.tight),
             )
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
+                    .padding(UiSpace.overlay)
                     .background(Color.Black.copy(alpha = 0.45f)),
             ) {
                 // The entry the driver needs *during* a connection: the page is an overlay, so the
                 // session keeps running while a setting is changed.
-                TextButton(onClick = { settingsOpen = true }) { Text("设置", color = Color.White) }
-                TextButton(onClick = ::stopReceiver) { Text("停止", color = Color.White) }
+                TextButton(onClick = { settingsOpen = true }) { Text(stringResource(R.string.action_settings), color = Color.White) }
+                TextButton(onClick = ::stopReceiver) { Text(stringResource(R.string.action_stop), color = Color.White) }
             }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(6.dp)
+                    .padding(UiSpace.overlay)
                     .background(Color.Black.copy(alpha = 0.45f)),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(UiSpace.snug),
             ) {
                 if (sessionLogVisible) {
-                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = UiSpace.row, vertical = UiSpace.tight)) {
                         for (line in log.takeLast(SESSION_LOG_LINES)) {
                             Text(
                                 line,
@@ -714,13 +710,13 @@ class HiCarHostActivity : ComponentActivity() {
                     // The two keys a phone screen cannot be driven without once it is mirrored: the
                     // system back and home. They go through the same encrypted UIBC channel as
                     // touches.
-                    TextButton(onClick = { sendKey(KEY_BACK, "返回") }) { Text("返回", color = Color.White) }
-                    TextButton(onClick = { sendKey(KEY_HOME, "主页") }) { Text("主页", color = Color.White) }
+                    TextButton(onClick = { sendKey(KEY_BACK, "back") }) { Text(stringResource(R.string.action_back), color = Color.White) }
+                    TextButton(onClick = { sendKey(KEY_HOME, "home") }) { Text(stringResource(R.string.action_home), color = Color.White) }
                     TextButton(onClick = ::toggleMicrophone) {
-                        Text(if (microphoneEnabled) "麦克风：开" else "麦克风：关", color = Color.White)
+                        Text(if (microphoneEnabled) stringResource(R.string.session_mic_on) else stringResource(R.string.session_mic_off), color = Color.White)
                     }
                     TextButton(onClick = { sessionLogVisible = !sessionLogVisible }) {
-                        Text(if (sessionLogVisible) "隐藏日志" else "日志", color = Color.White)
+                        Text(if (sessionLogVisible) stringResource(R.string.action_hide_log) else stringResource(R.string.action_log), color = Color.White)
                     }
                 }
             }
@@ -758,7 +754,7 @@ class HiCarHostActivity : ComponentActivity() {
      */
     @Composable
     private fun ConnectionSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
             OutlinedTextField(
                 value = model,
                 onValueChange = { value ->
@@ -767,7 +763,7 @@ class HiCarHostActivity : ComponentActivity() {
                     // restart, or the next run silently advertises a different device.
                     if (MODEL_PATTERN.matches(model)) rememberModel(model)
                 },
-                label = { Text("广播机型码（8 位十六进制）") },
+                label = { Text(stringResource(R.string.conn_model_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -782,9 +778,9 @@ class HiCarHostActivity : ComponentActivity() {
             ) {
                 Text(
                     if (model == TEST_MODEL) {
-                        "改用本次安装自己的机型码 ${experimentalModel()}"
+                        stringResource(R.string.conn_model_own, experimentalModel())
                     } else {
-                        "改用测试机型码 $TEST_MODEL"
+                        stringResource(R.string.conn_model_test, TEST_MODEL)
                     },
                 )
             }
@@ -794,107 +790,90 @@ class HiCarHostActivity : ComponentActivity() {
                     btAddress = value.uppercase().take(17)
                     if (BLUETOOTH_PATTERN.matches(btAddress)) rememberBluetoothAddress(btAddress)
                 },
-                label = { Text("本机蓝牙地址（如 98:BB:1E:67:87:ED）") },
+                label = { Text(stringResource(R.string.conn_bt_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
                 TextButton(onClick = ::readBluetoothAddress, enabled = !btReading) {
-                    Text(if (btReading) "正在读取…" else "从系统读取本机蓝牙地址")
+                    Text(if (btReading) stringResource(R.string.conn_bt_reading) else stringResource(R.string.conn_bt_read))
                 }
             }
             if (btReadMessage.isNotEmpty()) {
                 Text(btReadMessage, style = MaterialTheme.typography.bodySmall)
             }
             Text(
-                "「从系统读取」走本应用自己的 adb 通道（要先在上面「获取 ADB 授权」）：" +
-                    "先读系统设置里存的地址，没有再问蓝牙服务。普通应用自己问不到——" +
-                    "Android 6 起只给 02:00:00:00:00:00 这个占位值，所以读不到时才需要手输。" +
-                    "地址一改，本机标识就跟着变，手机要重新配对一次。",
+                stringResource(R.string.conn_bt_help),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "本机标识 = SHA-256(机型码 + 蓝牙地址) 的 64 位大写十六进制。" +
-                    "手机按这个字符串索引存下的公钥：长度少一半，绑定照样能过，但每次重连都会被拒（错误码 17）。",
+                stringResource(R.string.conn_identity_help),
                 style = MaterialTheme.typography.bodySmall,
             )
-            MonoLine("当前标识：${identity()}")
-            TextButton(onClick = { applyBluetoothIdentity() }) { Text("按蓝牙地址派生本机标识") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = ::resetPairing) { Text("重置配对") }
-                Button(onClick = ::requestDiscoverable) { Text("允许被发现") }
-                Button(onClick = ::rotateIdentity) { Text("换一个本机标识") }
+            MonoLine(stringResource(R.string.conn_identity_current, identity()))
+            TextButton(onClick = { applyBluetoothIdentity() }) { Text(stringResource(R.string.action_derive_identity)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+                Button(onClick = ::resetPairing) { Text(stringResource(R.string.action_reset_pairing)) }
+                Button(onClick = ::requestDiscoverable) { Text(stringResource(R.string.action_discoverable)) }
+                Button(onClick = ::rotateIdentity) { Text(stringResource(R.string.action_rotate_identity)) }
             }
             Text(
-                "「重置配对」只清车机这一侧的信任关系和连接码，清不掉手机里的记录：两边都清干净才重新配对。" +
-                    "只有手机反复报「认证失败」、而车机已经重置过时，才用「换一个本机标识」——" +
-                    "手机认的就是这个标识，换了它就等于一台没连过的新车。",
+                stringResource(R.string.conn_reset_help),
                 style = MaterialTheme.typography.bodySmall,
             )
 
             SettingSwitch(
-                title = "数据线优先（有线连接）",
-                detail = "由本应用自己驱动 USB 网卡，不需要车机内核支持 NCM。插上线就断开无线改走数据线，" +
-                    "拔线后自动回到无线。2026-11-29 已在车上跑通（画面、触摸、声音都走这条线）。",
+                title = stringResource(R.string.switch_wired_title),
+                detail = stringResource(R.string.switch_wired_detail),
                 checked = wiredEnabled,
                 onChange = ::applyWiredSetting,
             )
             SettingSwitch(
-                title = "插线自动启动",
-                detail = "插上数据线时自动打开接收端并直接走有线，不用先点桌面图标。车机若禁止后台启动界面，" +
-                    "会改为弹一条通知，点一下即可进入。",
+                title = stringResource(R.string.switch_cable_start_title),
+                detail = stringResource(R.string.switch_cable_start_detail),
                 checked = cableAutoStart,
                 onChange = ::applyCableAutoStart,
             )
             SettingSwitch(
-                title = "手机蓝牙连上时自动回连",
-                detail = "只对连过一次的手机生效。手机进了车里、蓝牙连上但 HiCar 不弹窗时，" +
-                    "由车机主动拨它，省掉一次手动开始",
+                title = stringResource(R.string.switch_redial_title),
+                detail = stringResource(R.string.switch_redial_detail),
                 checked = redialEnabled,
                 onChange = ::applyRedialSetting,
             )
             SettingSwitch(
-                title = "结束后恢复车机自己的 WiFi",
-                detail = "开热点会把车机的 WiFi 关掉。Android 10 起普通应用没有权限再打开它，" +
-                    "所以这里只能尝试，被系统拒绝时会提示你手动打开",
+                title = stringResource(R.string.switch_restore_wifi_title),
+                detail = stringResource(R.string.switch_restore_wifi_detail),
                 checked = restoreWifiEnabled,
                 onChange = ::applyRestoreWifiSetting,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
                 TextButton(
                     onClick = {
-                        openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, "无障碍设置")
+                        openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, getString(R.string.settings_accessibility))
                     },
-                ) { Text("USB 授权自动确认") }
+                ) { Text(stringResource(R.string.action_usb_auto_confirm)) }
                 TextButton(
-                    onClick = { openSystemSettings(Settings.ACTION_WIFI_SETTINGS, "WiFi 设置") },
-                ) { Text("打开 WiFi 设置") }
+                    onClick = { openSystemSettings(Settings.ACTION_WIFI_SETTINGS, getString(R.string.settings_wifi)) },
+                ) { Text(stringResource(R.string.action_open_wifi)) }
             }
             Text(
-                "「USB 授权自动确认」需要你在系统的无障碍设置里启用「HiCar USB 授权」：" +
-                    "插线时系统会弹一个「允许访问 USB 设备」，启用后自动点掉。它只认同时含 USB 字样" +
-                    "和允许/确定按钮的窗口，别的一律不碰。",
+                stringResource(R.string.usb_accessibility_help),
                 style = MaterialTheme.typography.bodySmall,
             )
 
-            Text("车速总线（ADB 授权）", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.section_vehicle_bus), style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
                 Button(onClick = ::requestAdb, enabled = !adbBusy) {
-                    Text(if (adbBusy) "等待车机确认…" else "获取 ADB 授权")
+                    Text(if (adbBusy) stringResource(R.string.adb_waiting) else stringResource(R.string.action_adb_request))
                 }
-                TextButton(onClick = { refreshAdbState() }, enabled = !adbBusy) { Text("重新检测") }
+                TextButton(onClick = { refreshAdbState() }, enabled = !adbBusy) { Text(stringResource(R.string.action_recheck)) }
             }
             MonoLine("ADB：${adbStateText(adbState)}")
             if (adbMessage.isNotEmpty()) {
                 Text(adbMessage, style = MaterialTheme.typography.bodySmall)
             }
             Text(
-                "随速增益的「车辆总线」来源要读车机自己的 autoservice，只有 adb shell 能访问。" +
-                    "这个按钮把本应用生成的 RSA 公钥交给车机 adbd：已经信任时立即显示已授权；" +
-                    "没信任时车机会弹一次「允许 USB 调试吗」，点允许后公钥写进车机，" +
-                    "重启应用和升级应用都不会丢（卸载会清掉本应用私钥，需要重新授权）。" +
-                    "无线 adb 常开时不需要插数据线；有些车机 adbd 不校验密钥（ro.adb.secure=0），" +
-                    "会直接通过，不弹窗。",
+                stringResource(R.string.adb_help),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -924,31 +903,31 @@ class HiCarHostActivity : ComponentActivity() {
     /** The diagnostic block: every probe the bring-up needs, on the page a driver can reach while connected. */
     @Composable
     private fun DiagnosticsSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
                 // The key store is what the bind exchange signs with, and a broken one is invisible
                 // until a phone is present. This runs the same calls without a phone.
-                Button(onClick = ::cryptoSelfTest, enabled = !probing) { Text("加密自检") }
-                Button(onClick = ::showAudit) { Text("设备体检") }
+                Button(onClick = ::cryptoSelfTest, enabled = !probing) { Text(stringResource(R.string.action_crypto_test)) }
+                Button(onClick = ::showAudit) { Text(stringResource(R.string.action_device_audit)) }
                 // Explicitly triggered, read-only, and it says so: reading bt_config.conf needs su.
-                Button(onClick = ::rootProbe, enabled = !probing) { Text("root 探针") }
+                Button(onClick = ::rootProbe, enabled = !probing) { Text(stringResource(R.string.action_root_probe)) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
                 // The export survives the session: a failed attempt is usually over by the time the
                 // driver decides to report it, and a screenshot loses the part above the fold.
                 Button(onClick = ::exportLog, enabled = !exporting) {
-                    Text(if (exporting) "导出中…" else "导出日志")
+                    Text(if (exporting) stringResource(R.string.action_exporting) else stringResource(R.string.action_export))
                 }
                 // Only offered once there is a file: a permanently grey button reads as broken.
-                if (exportUri != null) Button(onClick = ::shareLog) { Text("分享") }
+                if (exportUri != null) Button(onClick = ::shareLog) { Text(stringResource(R.string.action_share)) }
                 // One press, sixty seconds, no advertisement of our own: the only way to read what a
                 // real head unit actually puts on the air.
-                Button(onClick = ::sniff) { Text("嗅探 0xFDEE") }
+                Button(onClick = ::sniff) { Text(stringResource(R.string.action_sniff)) }
             }
             if (exportNotice.isNotEmpty()) MonoLine(exportNotice)
-            TextButton(onClick = ::clearLog) { Text("清空屏幕日志") }
+            TextButton(onClick = ::clearLog) { Text(stringResource(R.string.action_clear_log)) }
             Text(
-                "运行日志（最近 ${SETTINGS_LOG_LINES} 行；完整内容用「导出日志」）",
+                stringResource(R.string.log_hint, SETTINGS_LOG_LINES),
                 style = MaterialTheme.typography.bodySmall,
             )
             for (line in log.takeLast(SETTINGS_LOG_LINES)) {
@@ -964,7 +943,7 @@ class HiCarHostActivity : ComponentActivity() {
         HiCarDisplaySettings.save(this, mode)
         applyWindowMode()
         appendLog(
-            "display: window mode ${mode.stored} (${mode.title}); the phone's geometry was fixed at " +
+            "display: window mode ${mode.stored}; the phone's geometry was fixed at " +
                 "its handshake, so this session keeps its shape and the next connection measures " +
                 "the visible area again",
         )
@@ -1034,8 +1013,8 @@ class HiCarHostActivity : ComponentActivity() {
         controller?.applyAudioSettings(next)
         if (changed) {
             appendLog(
-                "audio: music ${HiCarAudioSettings.label(next.mediaStream)}, " +
-                    "navigation ${HiCarAudioSettings.label(next.navigationStream)}",
+                "audio: channels media=${next.mediaStream}, navigation=${next.navigationStream} " +
+                    "(0 = by usage)",
             )
         }
     }
@@ -1143,7 +1122,7 @@ class HiCarHostActivity : ComponentActivity() {
     private fun requestAdb() {
         if (adbBusy) return
         adbBusy = true
-        adbMessage = "正在把本应用的密钥交给车机 adbd（127.0.0.1:5555）…如果车机弹出「允许 USB 调试吗」，点「允许」即可"
+        adbMessage = getString(R.string.adb_handing_over)
         appendLog("adb: offering this app's key to the local adbd at 127.0.0.1:5555")
         Thread({
             val state = runCatching {
@@ -1166,17 +1145,15 @@ class HiCarHostActivity : ComponentActivity() {
                         // `id` answers with several groups on one long line; the first token is the one
                         // that matters here and keeps the row readable.
                         val who = proof?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
-                        "shell 可用" + (who?.let { "（$it）" } ?: "")
+                        if (who != null) getString(R.string.adb_shell_ok_with, who) else getString(R.string.adb_shell_ok)
                     }
-                    BydAdbAccess.State.NOT_APPROVED ->
-                        "还没有被允许：再点一次按钮，并在车机屏幕上点「允许」"
-                    BydAdbAccess.State.ADB_OFF ->
-                        "连不上 127.0.0.1:5555：请确认车机的 adb 调试/无线 adb 已开启"
-                    BydAdbAccess.State.PAIRING_ONLY ->
-                        "这个 adbd 只接受无线配对（TLS），本应用走 5555 明文通道，用不了"
-                    null -> "握手失败（详见日志）"
+                    BydAdbAccess.State.NOT_APPROVED -> getString(R.string.adb_not_allowed)
+                    BydAdbAccess.State.ADB_OFF -> getString(R.string.adb_connect_failed)
+                    BydAdbAccess.State.PAIRING_ONLY -> getString(R.string.adb_pairing_only)
+                    null -> getString(R.string.adb_handshake_failed)
                 }
-                appendLog("adb: ${adbStateText(state)}${if (proof != null) "; shell id → ${proof.trim()}" else ""}")
+                // English in the log: the state enum names the outcome, the sentence is for the screen.
+                appendLog("adb: $state${if (proof != null) "; shell id → ${proof.trim()}" else ""}")
                 if (state == BydAdbAccess.State.READY) {
                     // The monitor may be backing off from a failed channel; rebuild it so the car bus
                     // is used now rather than at the next retry.
@@ -1186,13 +1163,12 @@ class HiCarHostActivity : ComponentActivity() {
         }, "hicar-adb-authorize").start()
     }
 
-    /** The one-line state the settings page prints. */
     private fun adbStateText(state: BydAdbAccess.State?): String = when (state) {
-        null -> "检测中…"
-        BydAdbAccess.State.READY -> "已授权：adb shell 可用（车辆总线要靠它读）"
-        BydAdbAccess.State.NOT_APPROVED -> "未授权：点「获取 ADB 授权」，在车机弹窗里点允许"
-        BydAdbAccess.State.ADB_OFF -> "连不上 127.0.0.1:5555：请确认车机的 adb 调试（无线 adb）已开启"
-        BydAdbAccess.State.PAIRING_ONLY -> "该 adbd 只接受无线配对（TLS），本应用走 5555 明文通道"
+        null -> getString(R.string.adb_checking)
+        BydAdbAccess.State.READY -> getString(R.string.adb_state_ready)
+        BydAdbAccess.State.NOT_APPROVED -> getString(R.string.adb_state_not_approved)
+        BydAdbAccess.State.ADB_OFF -> getString(R.string.adb_state_off)
+        BydAdbAccess.State.PAIRING_ONLY -> getString(R.string.adb_state_pairing_only)
     }
 
     /**
@@ -1207,7 +1183,7 @@ class HiCarHostActivity : ComponentActivity() {
     private fun readBluetoothAddress() {
         if (btReading) return
         btReading = true
-        btReadMessage = "正在通过 adb 读取（先查系统设置，再问蓝牙服务）…"
+        btReadMessage = getString(R.string.bt_reading_adb)
         appendLog("identity: reading the car's own Bluetooth address over adb")
         Thread({
             val reading = HiCarBluetoothAddress.read(this@HiCarHostActivity) { line ->
@@ -1227,14 +1203,17 @@ class HiCarHostActivity : ComponentActivity() {
                 val alreadyApplied = storedIdentity() == derivedIdentityFrom(model, address)
                 btReadMessage = when {
                     alreadyApplied ->
-                        "读到的就是当前地址（${reading.source.label}）：$address，标识已经是它派生的值"
+                        getString(R.string.bt_read_exact, reading.source.label, address)
                     previous.equals(address, ignoreCase = true) ->
-                        "地址本来就是 $address（${reading.source.label}），但标识不是按它派生的：" +
-                            "按下面「按蓝牙地址派生本机标识」应用它"
-                    else ->
-                        "已填入 $address（${reading.source.label}）" +
-                            (if (previous.isNotBlank()) "，替换了原先的 $previous" else "") +
-                            "。标识还没变：按下面「按蓝牙地址派生本机标识」，手机需要重新配对一次。"
+                        getString(R.string.bt_read_mismatch, address, reading.source.label)
+                    else -> {
+                        val replaced = if (previous.isNotBlank()) {
+                            getString(R.string.bt_read_replaced, previous)
+                        } else {
+                            ""
+                        }
+                        getString(R.string.bt_read_filled, address, reading.source.label, replaced)
+                    }
                 }
             }
         }, "hicar-bt-address").start()
@@ -1488,7 +1467,7 @@ class HiCarHostActivity : ComponentActivity() {
                 "Not discoverable yet: the advertisement will be visible but a phone cannot reach " +
                     // The button is named in Chinese because that is the label on screen now; the
                     // rest of the line stays English like every other log line.
-                    "this device over BR/EDR. Press 「允许被发现」 first (the grant lasts 120 s).",
+                    "this device over BR/EDR. Press the discoverable button first (the grant lasts 120 s).",
             )
         }
         val config = HiCarRuntimeConfig(
@@ -1895,7 +1874,7 @@ class HiCarHostActivity : ComponentActivity() {
         if (exporting) return
         exporting = true
         exportUri = null
-        exportNotice = "保存中…"
+        exportNotice = getString(R.string.export_saving)
         val report = buildReportText()
         val fileName = logFileName()
         val context = applicationContext
@@ -1908,14 +1887,14 @@ class HiCarHostActivity : ComponentActivity() {
                     onSuccess = { saved ->
                         exportUri = saved.uri
                         exportNotice = when {
-                            saved.savedInApp -> "已保存到应用私有目录，点「分享」取出"
-                            saved.savedPath != null -> "已保存到 ${saved.savedPath}"
-                            else -> "已保存到 Downloads/DiPlay/$fileName"
+                            saved.savedInApp -> getString(R.string.export_saved_private)
+                            saved.savedPath != null -> getString(R.string.export_saved_path, saved.savedPath.orEmpty())
+                            else -> getString(R.string.export_saved_downloads, fileName)
                         }
-                        appendLog("Log exported: $exportNotice")
+                        appendLog("Log exported")
                     },
                     onFailure = { failure ->
-                        exportNotice = "导出失败：${failure.javaClass.simpleName}"
+                        exportNotice = getString(R.string.export_failed, failure.javaClass.simpleName)
                         appendLog("Log export failed: ${failure.message ?: failure.javaClass.simpleName}")
                     },
                 )
@@ -1931,10 +1910,10 @@ class HiCarHostActivity : ComponentActivity() {
             clipData = ClipData.newRawUri("HiCar log", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { startActivity(Intent.createChooser(intent, "分享 HiCar 日志")) }
+        runCatching { startActivity(Intent.createChooser(intent, getString(R.string.share_chooser))) }
             .onFailure {
                 // Head units often have no share target; the file is already saved either way.
-                exportNotice = "没有应用接受这次分享；文件仍在保存位置"
+                exportNotice = getString(R.string.export_no_app)
             }
     }
 
@@ -2223,20 +2202,21 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     private fun describe(status: HiCarStatus): String = when (status) {
-        is HiCarStatus.Idle -> "空闲"
-        is HiCarStatus.PreparingNetwork -> "正在准备热点"
-        is HiCarStatus.NetworkReady -> "热点 ${status.ssid}，地址 ${status.address}（${status.backend}）"
-        is HiCarStatus.Advertising -> "正在发出 0xFDEE 广播"
-        is HiCarStatus.WaitingForPhone -> "等待手机接入"
-        is HiCarStatus.ChannelNegotiated -> "业务通道已通告，等待认证"
-        is HiCarStatus.Authenticating -> "正在认证"
-        is HiCarStatus.Authenticated -> "认证通过，正在打开控制通道"
-        is HiCarStatus.ControlChannelReady -> "控制通道已就绪，等待手机要画面"
-        is HiCarStatus.Streaming -> "画面通道已连接，正在接收手机视频"
-        is HiCarStatus.Wired -> "数据线 ${status.address}，等待手机认证"
-        is HiCarStatus.Blocked -> "受阻：${status.blocker.message}"
+        is HiCarStatus.Idle -> getString(R.string.status_idle)
+        is HiCarStatus.PreparingNetwork -> getString(R.string.status_preparing)
+        is HiCarStatus.NetworkReady ->
+            getString(R.string.status_network_ready, status.ssid, status.address, status.backend)
+        is HiCarStatus.Advertising -> getString(R.string.status_advertising)
+        is HiCarStatus.WaitingForPhone -> getString(R.string.status_waiting)
+        is HiCarStatus.ChannelNegotiated -> getString(R.string.status_channel)
+        is HiCarStatus.Authenticating -> getString(R.string.status_authenticating)
+        is HiCarStatus.Authenticated -> getString(R.string.status_authenticated)
+        is HiCarStatus.ControlChannelReady -> getString(R.string.status_control_ready)
+        is HiCarStatus.Streaming -> getString(R.string.status_streaming)
+        is HiCarStatus.Wired -> getString(R.string.status_wired, status.address)
+        is HiCarStatus.Blocked -> getString(R.string.status_blocked, status.blocker.message)
         is HiCarStatus.Failed -> failureText(status.reason)
-        is HiCarStatus.Stopped -> "已停止"
+        is HiCarStatus.Stopped -> getString(R.string.status_stopped)
     }
 
     /**
@@ -2249,11 +2229,12 @@ class HiCarHostActivity : ComponentActivity() {
      */
     private fun failureText(reason: String): String = when {
         reason.startsWith("hotspot") && missingPermissions().isNotEmpty() ->
-            "开不了热点：缺少 ${missingPermissions().joinToString { it.substringAfterLast('.') } }" +
-                " 权限（蓝牙扫描也用它）。点下面的「打开应用权限」授予后再点开始"
-        reason.startsWith("hotspot") ->
-            "开不了热点（$reason）。日志里 Wi-Fi P2P / LocalOnlyHotspot 那两行写着具体原因"
-        else -> "失败：$reason"
+            getString(
+                R.string.fail_no_permission,
+                missingPermissions().joinToString { it.substringAfterLast('.') },
+            )
+        reason.startsWith("hotspot") -> getString(R.string.fail_no_hotspot, reason)
+        else -> getString(R.string.fail_generic, reason)
     }
 
     private companion object {
@@ -2267,7 +2248,7 @@ class HiCarHostActivity : ComponentActivity() {
 
         /** Rendered large and scaled down by Compose: a 512 px code survives a 150 dp box. */
         const val QR_PIXELS = 512
-        val QR_SIZE = 150.dp
+        val QR_SIZE = UiSize.qr
 
         /** `adb logcat -s HiCar` on a head unit: short, and stable across sessions. */
         const val LOG_TAG = "HiCar"

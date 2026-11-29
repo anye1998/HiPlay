@@ -3,4 +3,238 @@
     <!-- Shown in Settings › Accessibility › Installed services. -->
     <string name="usb_accessibility_label">HiCar USB 授权</string>
     <string name="usb_accessibility_description">插上数据线时，自动点掉系统的「允许访问 USB 设备」对话框。只在这个对话框上工作，不读取其他界面内容。</string>
+
+    <!-- Connection page -->
+    <string name="app_title">HiCar 接收端</string>
+    <string name="action_settings">设置</string>
+    <string name="setup_status">状态：%1$s</string>
+    <string name="setup_code_label">连接码</string>
+    <string name="setup_code_help">手机弹出 HiCar 提示后输入这 6 位。每按一次「重置配对」连接码就会换新，以这里显示的为准。</string>
+    <string name="action_start">开始</string>
+    <string name="action_stop_wireless">停止无线</string>
+    <string name="action_start_wireless">开始无线</string>
+    <string name="setup_permission_missing">还差权限：%1$s。开热点和扫蓝牙都要它，没有它手机能连上但拿不到网络。点上面的按钮会弹授权，选「允许」；如果已经点过拒绝，就点下面这个进系统设置打开。</string>
+    <string name="action_open_app_permissions">打开应用权限</string>
+    <string name="setup_stop_note">这个按钮只管无线：插着数据线时，有线连接由数据线自己维持，按「停止无线」不会中断画面。</string>
+    <string name="setup_start_note">插上数据线会自动启动接收端并优先走有线；不插线时点「开始」走无线。</string>
+    <string name="setup_pairing_help">首次使用：先在车机和手机的「系统蓝牙设置」里完成一次普通配对，再回来点「开始」。配对成功之后不要反复删记录或按「重置配对」——重置只清车机，清不掉手机里的记录，两边状态不一致会一直报认证失败。</string>
+    <string name="section_recent_log">最近日志</string>
+    <string name="qr_content_description">配对二维码</string>
+    <string name="qr_help">手机扫描这辆车：扫码会带上车型、蓝牙地址和这 6 位连接码，不用手输。码里不包含手机的任何信息，换一台手机重扫即可。</string>
+    <string name="qr_unavailable">二维码暂不可用：%1$s</string>
+
+    <!-- Session page overlay -->
+    <string name="action_stop">停止</string>
+    <string name="action_back">返回</string>
+    <string name="action_home">主页</string>
+    <string name="session_mic_on">麦克风：开</string>
+    <string name="session_mic_off">麦克风：关</string>
+    <string name="action_log">日志</string>
+    <string name="action_hide_log">隐藏日志</string>
+
+    <!-- Connection settings -->
+    <string name="conn_model_label">广播机型码（8 位十六进制）</string>
+    <string name="conn_model_own">改用本次安装自己的机型码 %1$s</string>
+    <string name="conn_model_test">改用测试机型码 %1$s</string>
+    <string name="conn_bt_label">本机蓝牙地址（如 98:BB:1E:67:87:ED）</string>
+    <string name="conn_bt_reading">正在读取…</string>
+    <string name="conn_bt_read">从系统读取本机蓝牙地址</string>
+    <string name="conn_bt_help">「从系统读取」走本应用自己的 adb 通道（要先在上面「获取 ADB 授权」）：先读系统设置里存的地址，没有再问蓝牙服务。普通应用自己问不到——Android 6 起只给 02:00:00:00:00:00 这个占位值，所以读不到时才需要手输。地址一改，本机标识就跟着变，手机要重新配对一次。</string>
+    <string name="conn_identity_help">本机标识 = SHA-256(机型码 + 蓝牙地址) 的 64 位大写十六进制。手机按这个字符串索引存下的公钥：长度少一半，绑定照样能过，但每次重连都会被拒（错误码 17）。</string>
+    <string name="conn_identity_current">当前标识：%1$s</string>
+    <string name="action_derive_identity">按蓝牙地址派生本机标识</string>
+    <string name="action_reset_pairing">重置配对</string>
+    <string name="action_discoverable">允许被发现</string>
+    <string name="action_rotate_identity">换一个本机标识</string>
+    <string name="conn_reset_help">「重置配对」只清车机这一侧的信任关系和连接码，清不掉手机里的记录：两边都清干净才重新配对。只有手机反复报「认证失败」、而车机已经重置过时，才用「换一个本机标识」——手机认的就是这个标识，换了它就等于一台没连过的新车。</string>
+
+    <string name="switch_wired_title">数据线优先（有线连接）</string>
+    <string name="switch_wired_detail">由本应用自己驱动 USB 网卡，不需要车机内核支持 NCM。插上线就断开无线改走数据线，拔线后自动回到无线。2026-11-29 已在车上跑通（画面、触摸、声音都走这条线）。</string>
+    <string name="switch_cable_start_title">插线自动启动</string>
+    <string name="switch_cable_start_detail">插上数据线时自动打开接收端并直接走有线，不用先点桌面图标。车机若禁止后台启动界面，会改为弹一条通知，点一下即可进入。</string>
+    <string name="switch_redial_title">手机蓝牙连上时自动回连</string>
+    <string name="switch_redial_detail">只对连过一次的手机生效。手机进了车里、蓝牙连上但 HiCar 不弹窗时，由车机主动拨它，省掉一次手动开始</string>
+    <string name="switch_restore_wifi_title">结束后恢复车机自己的 WiFi</string>
+    <string name="switch_restore_wifi_detail">开热点会把车机的 WiFi 关掉。Android 10 起普通应用没有权限再打开它，所以这里只能尝试，被系统拒绝时会提示你手动打开</string>
+    <string name="settings_accessibility">无障碍设置</string>
+    <string name="action_usb_auto_confirm">USB 授权自动确认</string>
+    <string name="settings_wifi">WiFi 设置</string>
+    <string name="action_open_wifi">打开 WiFi 设置</string>
+    <string name="usb_accessibility_help">「USB 授权自动确认」需要你在系统的无障碍设置里启用「HiCar USB 授权」：插线时系统会弹一个「允许访问 USB 设备」，启用后自动点掉。它只认同时含 USB 字样和允许/确定按钮的窗口，别的一律不碰。</string>
+    <string name="section_vehicle_bus">车速总线（ADB 授权）</string>
+    <string name="adb_waiting">等待车机确认…</string>
+    <string name="action_adb_request">获取 ADB 授权</string>
+    <string name="action_recheck">重新检测</string>
+    <string name="adb_help">随速增益的「车辆总线」来源要读车机自己的 autoservice，只有 adb shell 能访问。这个按钮把本应用生成的 RSA 公钥交给车机 adbd：已经信任时立即显示已授权；没信任时车机会弹一次「允许 USB 调试吗」，点允许后公钥写进车机，重启应用和升级应用都不会丢（卸载会清掉本应用私钥，需要重新授权）。无线 adb 常开时不需要插数据线；有些车机 adbd 不校验密钥（ro.adb.secure=0），会直接通过，不弹窗。</string>
+
+    <!-- Diagnostics -->
+    <string name="action_crypto_test">加密自检</string>
+    <string name="action_device_audit">设备体检</string>
+    <string name="action_root_probe">root 探针</string>
+    <string name="action_export">导出日志</string>
+    <string name="action_exporting">导出中…</string>
+    <string name="action_share">分享</string>
+    <string name="action_sniff">嗅探 0xFDEE</string>
+    <string name="action_clear_log">清空屏幕日志</string>
+    <string name="log_hint">运行日志（最近 %1$d 行；完整内容用「导出日志」）</string>
+
+    <!-- ADB hand-over, written into the diagnostics line -->
+    <string name="adb_handing_over">正在把本应用的密钥交给车机 adbd（127.0.0.1:5555）…如果车机弹出「允许 USB 调试吗」，点「允许」即可</string>
+    <string name="adb_shell_ok">shell 可用</string>
+    <string name="adb_shell_ok_with">shell 可用（%1$s）</string>
+    <string name="adb_not_allowed">还没有被允许：再点一次按钮，并在车机屏幕上点「允许」</string>
+    <string name="adb_connect_failed">连不上 127.0.0.1:5555：请确认车机的 adb 调试/无线 adb 已开启</string>
+    <string name="adb_pairing_only">这个 adbd 只接受无线配对（TLS），本应用走 5555 明文通道，用不了</string>
+    <string name="adb_handshake_failed">握手失败（详见日志）</string>
+    <string name="adb_checking">检测中…</string>
+    <string name="adb_state_ready">已授权：adb shell 可用（车辆总线要靠它读）</string>
+    <string name="adb_state_not_approved">未授权：点「获取 ADB 授权」，在车机弹窗里点允许</string>
+    <string name="adb_state_off">连不上 127.0.0.1:5555：请确认车机的 adb 调试（无线 adb）已开启</string>
+    <string name="adb_state_pairing_only">该 adbd 只接受无线配对（TLS），本应用走 5555 明文通道</string>
+
+    <!-- Reading the Bluetooth address -->
+    <string name="bt_reading_adb">正在通过 adb 读取（先查系统设置，再问蓝牙服务）…</string>
+    <string name="bt_read_exact">读到的就是当前地址（%1$s）：%2$s，标识已经是它派生的值</string>
+    <string name="bt_read_mismatch">地址本来就是 %1$s（%2$s），但标识不是按它派生的：按下面「按蓝牙地址派生本机标识」应用它</string>
+    <string name="bt_read_filled">已填入 %1$s（%2$s）%3$s。标识还没变：按下面「按蓝牙地址派生本机标识」，手机需要重新配对一次。</string>
+    <string name="bt_read_replaced">，替换了原先的 %1$s</string>
+
+    <!-- Export -->
+    <string name="export_saving">保存中…</string>
+    <string name="export_saved_private">已保存到应用私有目录，点「分享」取出</string>
+    <string name="export_saved_path">已保存到 %1$s</string>
+    <string name="export_saved_downloads">已保存到 Downloads/DiPlay/%1$s</string>
+    <string name="export_failed">导出失败：%1$s</string>
+    <string name="share_chooser">分享 HiCar 日志</string>
+    <string name="export_no_app">没有应用接受这次分享；文件仍在保存位置</string>
+
+    <!-- Receiver status -->
+    <string name="status_idle">空闲</string>
+    <string name="status_preparing">正在准备热点</string>
+    <string name="status_network_ready">热点 %1$s，地址 %2$s（%3$s）</string>
+    <string name="status_advertising">正在发出 0xFDEE 广播</string>
+    <string name="status_waiting">等待手机接入</string>
+    <string name="status_channel">业务通道已通告，等待认证</string>
+    <string name="status_authenticating">正在认证</string>
+    <string name="status_authenticated">认证通过，正在打开控制通道</string>
+    <string name="status_control_ready">控制通道已就绪，等待手机要画面</string>
+    <string name="status_streaming">画面通道已连接，正在接收手机视频</string>
+    <string name="status_wired">数据线 %1$s，等待手机认证</string>
+    <string name="status_blocked">受阻：%1$s</string>
+    <string name="status_stopped">已停止</string>
+    <string name="fail_no_permission">开不了热点：缺少 %1$s 权限（蓝牙扫描也用它）。点下面的「打开应用权限」授予后再点开始</string>
+    <string name="fail_no_hotspot">开不了热点（%1$s）。日志里 Wi-Fi P2P / LocalOnlyHotspot 那两行写着具体原因</string>
+    <string name="fail_generic">失败：%1$s</string>
+
+    <!-- Settings sheet -->
+    <string name="settings_title">设置</string>
+    <string name="action_close">返回</string>
+    <string name="settings_intro">这里的改动立即生效：改显示方式，画面会重新缩放；改车速音量，正在播放的音乐马上按新参数处理，不需要断开重连。</string>
+    <string name="section_display">显示</string>
+    <string name="settings_display_help">画面始终按手机的宽高比等比缩放，不会被拉伸。保留系统栏时，画面会被挤小一点，但不会被系统栏盖住。</string>
+    <string name="settings_video_negotiation_help">手机的画面尺寸是在连接建立时一次性谈定的（RTSP 握手里的 his_video_formats），这个协议没有「现在换一个尺寸重编」的消息，所以连接中开关系统栏只会重新排布窗口、等比缩放，不会让手机重新编码。下次连接会按当前剩余区域协商（例如打开状态栏后是 1920×1032，而不是 16:9 的 1920×1080）；手机如果坚持自己的比例，仍然会留一点黑边。</string>
+    <string name="action_reapply_display">按当前区域重新取画面（会重连）</string>
+    <string name="settings_reapply_warning">会停止并重新开始接收端，手机上正在播放的声音和通话会中断，已配对的手机会自动回连。</string>
+    <string name="section_video">画面质量</string>
+    <string name="section_audio">声音</string>
+    <string name="section_keys">按键</string>
+    <string name="switch_media_keys_title">方向盘按键转给手机</string>
+    <string name="switch_media_keys_detail">上一首、下一首、播放暂停按的是手机的音乐，不是车机自己的收音机</string>
+    <string name="switch_media_keys_note">这条要手机配合：只有它在这次连接里声明了按键事件，车机才发得出去——日志里会有一行写手机选了什么，选不到时方向盘仍然归车机。关掉这个开关，按键立刻交还车机。</string>
+    <string name="section_connection">连接</string>
+    <string name="section_diagnostics">诊断</string>
+    <string name="section_about">关于</string>
+    <string name="about_body">HiCar 接收端（实验）。有线链路已在车上跑通；无线链路（5 GHz 热点 + 蓝牙认证）还没打通，手机目前拨不过来。方向盘按键、多指触控、随速音量、画面档位、扫码配对已加入，其中方向盘按键与多指触控还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
+
+    <!-- Video quality -->
+    <string name="label_frame_rate">帧率</string>
+    <string name="label_interface_scale">界面大小</string>
+    <string name="settings_video_help">这三项在连接建立时一次性告诉手机，改动从下次连接开始生效（连接中改会让当前会话保持原样）。清晰度降低分辨率与码率；帧率跟随屏幕时，60 Hz 屏要 60 帧，90/120 Hz 依次提高。界面大小只影响手机怎么排版：改小是图标和字跟着变小、一屏装下更多内容，不是把画面缩小。</string>
+    <string name="interface_scale_smallest">更小</string>
+    <string name="interface_scale_smaller">较小</string>
+    <string name="interface_scale_larger">较大</string>
+    <string name="interface_scale_standard">标准（与车机自带菜单一样大）</string>
+    <string name="interface_scale_detail_smallest">图标和字最小，一屏内容最多；字太小时不容易点准</string>
+    <string name="interface_scale_detail_smaller">比车机菜单小一档，常用的一屏能多放一行</string>
+    <string name="interface_scale_detail_larger">比车机菜单大一档；看着轻松，但一屏内容会少</string>
+    <string name="interface_scale_detail_standard">手机按车机自身屏幕密度排版，和车机自带界面的字号、图标大小对齐</string>
+
+    <!-- Audio channels -->
+    <string name="settings_channel_help">车机自己的导航声道一般不在标准列表里（大多是 11 及以上的编号）。不确定就留在「自动」，再用下面的试听确认这个编号到底从哪个喇叭出来。</string>
+    <string name="label_music_channel">音乐声道</string>
+    <string name="label_navigation_channel">导航声道</string>
+    <string name="action_preview_music">试听音乐声道</string>
+    <string name="action_preview_navigation">试听导航声道</string>
+    <string name="settings_mixing_help">导航播报时，音乐会被压低到约三分之一，而不是和播报抢焦点；播报结束后自动恢复。这条只在手机把导航单独分出来时有效，混在音乐里的导航只能整条压低。</string>
+
+    <!-- Speed-linked volume -->
+    <string name="switch_speed_volume_title">音乐随车速增大</string>
+    <string name="switch_speed_volume_detail">在接收端里放大或缩小声音的采样，不改车机和手机的音量</string>
+    <string name="speed_curve_summary">开启后：低速不增益，%1$d km/h 起逐渐变响，%2$d km/h 达到 +%3$d dB。</string>
+    <string name="label_start_speed">起始速度</string>
+    <string name="detail_start_speed">低于这个速度不增益：等红灯、倒车、停车时音乐保持原样</string>
+    <string name="label_full_speed">满档速度</string>
+    <string name="detail_full_speed">到这里增益达到上限，再快也不会更响</string>
+    <string name="label_max_gain">最大增益</string>
+    <string name="detail_max_gain">10 dB 大约是听感上响一倍；超过 12 dB 容易掩盖导航提示</string>
+    <string name="label_gain_channels">也跟着变响的通道</string>
+    <string name="switch_gain_navigation">导航播报</string>
+    <string name="detail_gain_navigation">高速上风噪和胎噪会盖住播报；关掉后导航保持手机给的音量</string>
+    <string name="switch_gain_call">通话</string>
+    <string name="detail_gain_call">关掉后通话音量交给手机和车机自己的免提处理，避免放大后回声</string>
+    <string name="label_current_speed_source">当前速度来源</string>
+    <string name="speed_source_vehicle_line">车辆总线：%1$s</string>
+    <string name="speed_source_location_prefix">定位：</string>
+    <string name="speed_location_started">已启动</string>
+    <string name="speed_location_disabled_vehicle">未启用（只用车辆总线）</string>
+    <string name="speed_location_disabled">未启用</string>
+    <string name="speed_location_waiting">等待定位</string>
+    <string name="settings_speed_source_help">这里显示的是本次连接里真正在用的来源，不是上面选的偏好：选了「自动」但车机总线读不到轮速时，会显示定位；两者都断了会显示「保持最后速度」，约 45 秒后淡回不增益。</string>
+    <string name="label_speed_source">速度来源</string>
+    <string name="speed_source_auto">自动（优先车机总线，取不到就用定位）</string>
+    <string name="speed_source_vehicle">只用车辆总线（隧道里也有效）</string>
+    <string name="speed_source_location">只用定位（不需要 root 或 adb）</string>
+    <string name="settings_location_help">定位在隧道、地下车库没有卫星信号。接收端会保持最后一次读到的速度约 45 秒，之后按每秒 4 km/h 淡回不增益，而不是把速度当成 0 —— 否则一出隧道就会突兀地变响。</string>
+    <string name="vehicle_unavailable_reason">不可用（%1$s）</string>
+    <string name="vehicle_speed_read">已读到轮速</string>
+    <string name="vehicle_speed_waiting">等待轮速</string>
+    <string name="vehicle_disabled_location">未启用（只用定位）</string>
+    <string name="vehicle_disabled">未启用</string>
+
+    <!-- Window mode -->
+    <string name="window_fullscreen_title">全屏显示</string>
+    <string name="window_fullscreen_detail">隐藏状态栏和底部导航栏，画面占满整块屏幕</string>
+    <string name="window_status_bar_title">显示状态栏</string>
+    <string name="window_status_bar_detail">保留顶部状态栏，底部导航栏隐藏</string>
+    <string name="window_status_bar_nav_title">显示状态栏和底部导航栏</string>
+    <string name="window_status_bar_nav_detail">两条系统栏都保留，画面区域相应缩小</string>
+
+    <!-- Video quality -->
+    <string name="quality_smooth_title">流畅</string>
+    <string name="quality_smooth_detail">最多 720p，码率低：老车机或热点信号弱时更稳</string>
+    <string name="quality_balanced_title">标准</string>
+    <string name="quality_balanced_detail">按屏幕能显示的最大档，最高 1080p</string>
+    <string name="quality_sharp_title">清晰</string>
+    <string name="quality_sharp_detail">同样分辨率下提高码率，文字和小图标更锐利</string>
+
+    <!-- Frame rate -->
+    <string name="rate_display_title">跟随屏幕刷新率</string>
+    <string name="rate_display_detail">60 Hz 屏幕要 60 帧，90/120 Hz 依次提高；帧率越高越顺，也更耗电</string>
+    <string name="rate_30_title">固定 30 帧</string>
+    <string name="rate_30_detail">最省带宽，滚动和动画会顿一点</string>
+    <string name="rate_60_title">固定 60 帧</string>
+    <string name="rate_60_detail">屏幕不到 60 Hz 时也用 60 帧，画面更顺</string>
+
+    <!-- Values assembled from a label and a number -->
+    <string name="channel_row_value">%1$s：%2$s</string>
+    <string name="slider_row_value">%1$s：%2$d %3$s</string>
+    <string name="speed_now">%1$.0f km/h，来源 %2$s，当前增益 %3$+.1f dB</string>
+
+    <!-- Short names for the speed source, used inside a sentence -->
+    <string name="source_auto_short">自动</string>
+    <string name="source_vehicle_short">车辆总线</string>
+    <string name="source_location_short">定位</string>
+    <string name="source_off_short">无</string>
+    <string name="source_held_short">保持</string>
+    <string name="source_none_short">暂无</string>
 </resources>
