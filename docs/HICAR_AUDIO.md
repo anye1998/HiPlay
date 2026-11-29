@@ -169,3 +169,39 @@ audio: 1 PCM block(s) on media …            ← 声音应当在放了
 
 **仍未验证**：这台手机到底发 PCM 还是 AAC、12 字节前缀是否真的存在。这三行会在下一次上车时直接给出答案，
 不需要再猜。
+
+## 2026-11-29：导航和音乐为什么曾经分得开，又在移植 OpenHC 后分不开了
+
+这是两个不同的问题，之前被我混成一个：
+
+| | 现象 | 根因 |
+| --- | --- | --- |
+| A | 23:12 起**完全没声音** | 2102 改成手机会认的具名键后分流真开了、打包形状变了，而解析器还是 ADTS-only（已在 0.2.26 覆盖三种形状） |
+| B | **导航与音乐分不开** | 移植 OpenHC 时把「播报期间把音轨切到导航声道」换成了「只压低音乐」 |
+
+### B 的证据链
+
+- `affdda7`（OpenHC 移植）**之前**的 `HiCarAudioSink` 有 `setStreamType(type)`，注释写着
+  “Asks for a different output route, e.g. the navigation channel while guidance is talking”；
+  控制器里是 `sink.setStreamType(if (active) navigationStreamType else 0)`，默认值
+  `DEFAULT_NAV_STREAM = 14`（本机导航声道）。
+- `docs/HICAR_MIGRATION.md` 7.55 记录过那次实车：**「播报期间声音走的是导航流，释放后回到媒体流」**，
+  「14 确实生效了」，但「功放/HAL 把两路流都送到同一个物理输出」——所以分的是**音量与通道**，不是左右喇叭。
+- `affdda7` 之后，`setStreamType` 没了，`routeNavigation()` 只剩 `sink.setNavigationFocus(active)`，
+  而这句只做 `holdDuck()`：把音乐压到 0.32，**音轨仍留在媒体声道**。
+  于是导航播报用音乐的音量、和音乐混在一起——正是「分不开」。
+- 同一时期 `git log -S setStreamType` 只有 `affdda7` 一次变动，没有别处补回来。
+
+### 现在的规则（`HiCarAudioSettings.streamForMedia`）
+
+- 手机**真的分出**导航流（存在 `NAVIGATION` lane）→ 音乐不动，播报走导航 lane；
+- 手机**把播报混进音乐**（这台手机就是这样，17:55 的日志只有一路 `1003`）→ 播报期间把**音乐 lane 切到导航声道**
+  （本机 14），播报结束切回媒体声道；切换在播放线程上、下一个缓冲生效，不会与写入竞争（与旧实现同一做法）；
+- 两种情况都保留压低音乐，因为混流时压低才是让播报听得清的手段。
+
+日志：`audio: guidance is talking and the phone mixes it into the music; the music lane moves to 声道 14 until it stops`，
+结束时 `audio: guidance stopped; the music lane is back on 声道 3`；真正切换时另有 `audio: media lane moved to 声道 14`。
+
+单测：`guidance moves the music lane only when the phone mixes it in`、`a lane left on automatic stays automatic through a prompt`。
+
+**仍未验证**：这台车机 14 号声道的实际音量曲线是否与自带导航一致（11-20 那次是生效的，但那次是单音轨、无 lane 结构）。

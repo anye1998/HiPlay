@@ -92,4 +92,23 @@ class HiCarAudioLaneTest {
         assertEquals("自动", HiCarAudioSettings.label(0))
         assertEquals("声道 14", HiCarAudioSettings.label(14))
     }
+
+    @Test
+    fun `guidance moves the music lane only when the phone mixes it in`() {
+        // This unit's phone mixes guidance into one stream, which is why a prompt has to move the
+        // music lane to the navigation channel to follow the navigation volume at all. A phone that
+        // really splits the audio needs none of that: its prompt arrives on the navigation lane, and
+        // moving the music too would take the music somewhere it does not belong.
+        val channels = HiCarAudioSettings(mediaStream = 3, navigationStream = 14)
+        assertEquals(3, channels.streamForMedia(navigationPrompt = false, navigationSplit = false))
+        assertEquals(14, channels.streamForMedia(navigationPrompt = true, navigationSplit = false))
+        assertEquals(3, channels.streamForMedia(navigationPrompt = true, navigationSplit = true))
+        assertEquals(3, channels.streamForMedia(navigationPrompt = false, navigationSplit = true))
+    }
+
+    @Test
+    fun `a lane left on automatic stays automatic through a prompt`() {
+        val channels = HiCarAudioSettings()
+        assertEquals(HiCarAudioSettings.AUTO, channels.streamForMedia(navigationPrompt = true, navigationSplit = false))
+    }
 }

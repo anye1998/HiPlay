@@ -92,6 +92,14 @@ internal class HiCarAudioSink(
     /** Until this instant (nanoTime) the media lane plays attenuated. */
     private val duckedUntil = AtomicLong(0)
 
+    /**
+     * Whether the phone says guidance is talking right now.
+     *
+     * It decides more than the duck: when the phone mixes guidance into the music, the music lane
+     * has to move to the navigation channel for the prompt to follow the navigation volume at all.
+     */
+    @Volatile private var navigationPrompts = false
+
     /** True when the platform has an AAC decoder; without one, the speaker stays unannounced. */
     val ready: Boolean
 
@@ -148,6 +156,26 @@ internal class HiCarAudioSink(
      */
     fun setNavigationFocus(active: Boolean) {
         if (active) holdDuck() else releaseDuck()
+        if (navigationPrompts == active) return
+        navigationPrompts = active
+        // Only worth a line when the channel really changes; a phone that splits its audio keeps the
+        // music where it is, and its prompt arrives on the navigation lane instead.
+        if (settings.streamForMedia(active, navigationSplit()) != settings.mediaStream) {
+            onLog(
+                if (active) {
+                    "audio: guidance is talking and the phone mixes it into the music; the music lane " +
+                        "moves to ${HiCarAudioSettings.label(settings.navigationStream)} until it stops"
+                } else {
+                    "audio: guidance stopped; the music lane is back on " +
+                        HiCarAudioSettings.label(settings.mediaStream)
+                },
+            )
+        }
+    }
+
+    /** True once the phone has really produced a separate navigation stream. */
+    private fun navigationSplit(): Boolean = synchronized(lanes) {
+        lanes.containsKey(HiCarAudioRoute.NAVIGATION)
     }
 
     /**
@@ -223,6 +251,10 @@ internal class HiCarAudioSink(
         private var encoding = AudioFormat.ENCODING_PCM_16BIT
         private var decoded = 0L
         private var appliedVolume = -1f
+
+        /** The channel the current track was built on, and what it plays, so a change can be seen. */
+        private var builtStream = Int.MIN_VALUE
+        private var builtCodec = HiCarAudioCodec.AAC
         @Volatile private var closed = false
 
         fun enqueue(frame: HiCarAudioFrame) {
@@ -285,6 +317,12 @@ internal class HiCarAudioSink(
             val info = MediaCodec.BufferInfo()
             try {
                 while (!closed && !this@HiCarAudioSink.closed) {
+                    // A prompt starting or ending can change which channel the music belongs on. The
+                    // rebuild happens here, on the playback thread, so it cannot race a write.
+                    val wantedStream = wantedStream()
+                    if (track != null && builtStream != wantedStream) {
+                        buildTrack(rate, channels, encoding, builtCodec)
+                    }
                     if (route == HiCarAudioRoute.MEDIA && paused) {
                         pending?.wipe()
                         pending = null
@@ -391,6 +429,7 @@ internal class HiCarAudioSink(
             pcmEncoding: Int,
             codec: HiCarAudioCodec = HiCarAudioCodec.AAC,
         ) {
+            val moving = track != null
             track?.let { old ->
                 runCatching { old.pause() }
                 runCatching { old.flush() }
@@ -398,15 +437,33 @@ internal class HiCarAudioSink(
             }
             encoding = pcmEncoding
             appliedVolume = -1f
-            val built = makeTrack(sampleRate, channelCount, pcmEncoding, settings.streamFor(route), route)
+            val stream = wantedStream()
+            val built = makeTrack(sampleRate, channelCount, pcmEncoding, stream, route)
             track = built
+            builtStream = stream
+            builtCodec = codec
             built.play()
-            val channel = HiCarAudioSettings.label(settings.streamFor(route))
-            onLog(
-                "audio: ${route.name.lowercase()} lane started, ${codec.name} $sampleRate Hz, " +
-                    "$channelCount channel(s), $channel",
-            )
+            val channel = HiCarAudioSettings.label(stream)
+            if (moving) {
+                onLog("audio: ${route.name.lowercase()} lane moved to $channel")
+            } else {
+                onLog(
+                    "audio: ${route.name.lowercase()} lane started, ${codec.name} $sampleRate Hz, " +
+                        "$channelCount channel(s), $channel",
+                )
+            }
         }
+
+        /** The channel this lane belongs on right now; see [HiCarAudioSettings.streamForMedia]. */
+        private fun wantedStream(): Int =
+            if (route == HiCarAudioRoute.MEDIA) {
+                settings.streamForMedia(
+                    navigationPrompt = this@HiCarAudioSink.navigationPrompts,
+                    navigationSplit = this@HiCarAudioSink.navigationSplit(),
+                )
+            } else {
+                settings.streamFor(route)
+            }
 
         private fun targetVolume(): Float {
             if (route != HiCarAudioRoute.MEDIA) return 1f

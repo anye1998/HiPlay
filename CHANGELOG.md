@@ -1,5 +1,14 @@
 # Unreleased — HiCar only
 
+- **Audio: guidance goes back to the unit's navigation channel while it talks.** Before the OpenHC
+  port the sink had `setStreamType`, and the controller called it with the unit's navigation channel
+  (14) on every guidance event — the 2026-11-20 session recorded that working. The port replaced it
+  with `setNavigationFocus`, which only ducks the music, and the track stayed on the media channel:
+  a prompt then played at the music's level, inside the music. `HiCarAudioSettings.streamForMedia`
+  now decides it again — move the music lane to the navigation channel while a prompt talks, unless
+  the phone really split guidance into its own stream, in which case the navigation lane already has
+  it and the music stays put. The rebuild happens on the playback thread between buffers, the same
+  place the old build did it, and both lines are logged.
 - **Audio: the payload decides what it is, ported from the reference at 0.3.0.** Read against
   `GGBondLab/OpenHC` 0.3.0 rather than guessed from a log, the receiver had the premise wrong: the
   reference never assumes ADTS. `AudioDepacketizer` says so in its first paragraph — the encoding is

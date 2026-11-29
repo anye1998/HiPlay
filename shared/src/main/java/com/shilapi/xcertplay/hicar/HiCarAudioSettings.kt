@@ -29,6 +29,27 @@ data class HiCarAudioSettings(
         else -> AUTO
     }
 
+    /**
+     * Which channel the music lane should be on right now.
+     *
+     * Two different situations, and only one of them needs moving:
+     *
+     * - the phone splits guidance into its own stream, so the navigation lane already carries it and
+     *   music stays where it is;
+     * - the phone mixes guidance into the music, which is what this unit's phone does. Then the only
+     *   way a prompt can follow the navigation volume — instead of being played at the music's level
+     *   and ducked with it — is to move this stream to the navigation channel while it talks.
+     *
+     * The second behaviour is what the build before the OpenHC port did on every sound, and losing
+     * it there is why guidance and music stopped being separable.
+     */
+    fun streamForMedia(navigationPrompt: Boolean, navigationSplit: Boolean): Int =
+        if (navigationPrompt && !navigationSplit) {
+            streamFor(HiCarAudioRoute.NAVIGATION)
+        } else {
+            streamFor(HiCarAudioRoute.MEDIA)
+        }
+
     companion object {
         const val AUTO = 0
         const val MIN_STREAM = 1
