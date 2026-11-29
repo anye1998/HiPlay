@@ -7,10 +7,10 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.graphics.SurfaceTexture
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
@@ -24,86 +24,75 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.content.pm.PackageInfoCompat
 import com.shilapi.xcertplay.adb.AdbKeys
 import com.shilapi.xcertplay.adb.LocalAdb
-import com.shilapi.xcertplay.hud.BydAdbAccess
-import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.hicar.HiCarAdvertisementProbe
-import com.shilapi.xcertplay.hicar.HiCarController
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
 import com.shilapi.xcertplay.hicar.HiCarAudioSettingsStore
 import com.shilapi.xcertplay.hicar.HiCarBluetoothAddress
+import com.shilapi.xcertplay.hicar.HiCarController
+import com.shilapi.xcertplay.hicar.HiCarDisplayGeometry
 import com.shilapi.xcertplay.hicar.HiCarDisplaySettings
-import com.shilapi.xcertplay.hicar.HiCarTouchPoint
+import com.shilapi.xcertplay.hicar.HiCarDisplaySize
 import com.shilapi.xcertplay.hicar.HiCarKeySettings
 import com.shilapi.xcertplay.hicar.HiCarMediaKeyForwarder
 import com.shilapi.xcertplay.hicar.HiCarMediaKeySession
-import com.shilapi.xcertplay.hicar.HiCarPairingCode
-import com.shilapi.xcertplay.hicar.HiCarReconnectSettings
-import com.shilapi.xcertplay.hicar.HiCarVideoSettings
-import com.shilapi.xcertplay.hicar.HiCarVideoSettingsStore
-import com.shilapi.xcertplay.hicar.HiCarWifiSettings
-import com.shilapi.xcertplay.hicar.HiCarWiredSettings
 import com.shilapi.xcertplay.hicar.HiCarPermissions
+import com.shilapi.xcertplay.hicar.HiCarReconnectSettings
 import com.shilapi.xcertplay.hicar.HiCarRuntimeConfig
-import com.shilapi.xcertplay.hicar.HiCarDisplaySize
-import com.shilapi.xcertplay.hicar.HiCarDisplayGeometry
 import com.shilapi.xcertplay.hicar.HiCarScreenSpec
-import com.shilapi.xcertplay.hicar.HiCarVideoSink
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
 import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
 import com.shilapi.xcertplay.hicar.HiCarStatus
-import com.shilapi.xcertplay.hicar.HiCarVideoFit
+import com.shilapi.xcertplay.hicar.HiCarTouchPoint
+import com.shilapi.xcertplay.hicar.HiCarVideoSettings
+import com.shilapi.xcertplay.hicar.HiCarVideoSettingsStore
+import com.shilapi.xcertplay.hicar.HiCarVideoSink
+import com.shilapi.xcertplay.hicar.HiCarWifiSettings
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
-import com.shilapi.xcertplay.ui.UiSize
-import com.shilapi.xcertplay.ui.UiSpace
+import com.shilapi.xcertplay.hicar.HiCarWiredSettings
+import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.hud.BydAdbAccess
+import com.shilapi.xcertplay.ui.ConnectionActions
+import com.shilapi.xcertplay.ui.ConnectionSection
+import com.shilapi.xcertplay.ui.ConnectionUiState
+import com.shilapi.xcertplay.ui.DiagnosticsActions
+import com.shilapi.xcertplay.ui.DiagnosticsSection
+import com.shilapi.xcertplay.ui.DiagnosticsUiState
+import com.shilapi.xcertplay.ui.PairingUiState
+import com.shilapi.xcertplay.ui.SessionScreen
+import com.shilapi.xcertplay.ui.SessionUiState
+import com.shilapi.xcertplay.ui.SetupScreen
+import com.shilapi.xcertplay.ui.SetupUiState
+import com.shilapi.xcertplay.ui.statusText
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -498,13 +487,50 @@ class HiCarHostActivity : ComponentActivity() {
         // Back closes the settings page first: leaving the receiver by accident, mid-session, is the
         // more expensive mistake of the two.
         BackHandler(enabled = settingsOpen) { settingsOpen = false }
+        // Both bundles are built once: none of their callbacks captures a value that changes, and a
+        // fresh object per recomposition would take the whole settings page with it.
+        val connectionActions = remember { connectionActions() }
+        val diagnosticsActions = remember { diagnosticsActions() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(insets)
                 .background(if (inSession) Color.Black else MaterialTheme.colorScheme.background),
         ) {
-            if (inSession) SessionScreen() else SetupScreen()
+            if (inSession) {
+                SessionScreen(
+                    state = SessionUiState(
+                        status = statusLine(),
+                        microphoneEnabled = microphoneEnabled,
+                        logVisible = sessionLogVisible,
+                        log = log,
+                        videoAspect = videoAspect,
+                    ),
+                    onSettings = { settingsOpen = true },
+                    onStop = ::stopReceiver,
+                    onBack = { sendKey(KEY_BACK, "back") },
+                    onHome = { sendKey(KEY_HOME, "home") },
+                    onToggleMicrophone = ::toggleMicrophone,
+                    onToggleLog = { sessionLogVisible = !sessionLogVisible },
+                    video = { modifier -> VideoSurface(modifier) },
+                )
+            } else {
+                SetupScreen(
+                    state = SetupUiState(
+                        status = statusLine(),
+                        pin = pin,
+                        running = running,
+                        wirelessOn = wirelessOn,
+                        modelReady = model.length == 8,
+                        missingPermissions = missingPermissions().toList(),
+                        log = log,
+                    ),
+                    pairing = PairingUiState(model, btAddress, pin, pairName()),
+                    onSettings = { settingsOpen = true },
+                    onToggle = ::toggle,
+                    onOpenPermissions = ::openAppPermissionSettings,
+                )
+            }
             // Drawn over the running picture rather than instead of it: the activity, its decoder
             // and the session all stay alive while the driver changes a setting.
             if (settingsOpen) {
@@ -525,129 +551,9 @@ class HiCarHostActivity : ComponentActivity() {
                     onPreviewMedia = { previewAudio(media = true) },
                     onPreviewNavigation = { previewAudio(media = false) },
                     onClose = { settingsOpen = false },
-                    connection = { ConnectionSection() },
-                    diagnostics = { DiagnosticsSection() },
+                    connection = { ConnectionSection(connectionUi(), connectionActions) },
+                    diagnostics = { DiagnosticsSection(diagnosticsUi(), diagnosticsActions) },
                 )
-            }
-        }
-    }
-
-    /** The page a driver sees before connecting: the code, the start button, and what happened. */
-    @Composable
-    private fun SetupScreen() {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(UiSpace.screen),
-            verticalArrangement = Arrangement.spacedBy(UiSpace.section),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(stringResource(R.string.app_title), style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = { settingsOpen = true }) { Text(stringResource(R.string.action_settings)) }
-            }
-            Text(stringResource(R.string.setup_status, describe(status)), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(R.string.setup_code_label), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                pin,
-                style = MaterialTheme.typography.displayMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-            Text(
-                stringResource(R.string.setup_code_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            // Only once the wireless half is actually on air: a QR code offered while the receiver is
-            // idle (or while a cable-only run is waiting) sends the phone to a car that is not
-            // advertising, and the failure looks like a bad code rather than a switched-off radio.
-            if (running && wirelessOn) PairingCode()
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.section)) {
-                Button(onClick = ::toggle, enabled = model.length == 8) {
-                    Text(
-                        when {
-                            !running -> stringResource(R.string.action_start)
-                            wirelessOn -> stringResource(R.string.action_stop_wireless)
-                            else -> stringResource(R.string.action_start_wireless)
-                        },
-                    )
-                }
-            }
-            val missingNow = missingPermissions()
-            if (missingNow.isNotEmpty()) {
-                // The one grant this build cannot work without, said plainly next to the button that
-                // needs it: without it the access point refuses and the phone is left after HiChain
-                // with nowhere to dial. Named as the platform names it, because the name changes with
-                // the Android version (Location below 13, Nearby devices from 13).
-                Text(
-                    stringResource(R.string.setup_permission_missing, missingNow.joinToString { it.substringAfterLast('.') }),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                TextButton(onClick = ::openAppPermissionSettings) { Text(stringResource(R.string.action_open_app_permissions)) }
-            }
-            Text(
-                if (running) {
-                    stringResource(R.string.setup_stop_note)
-                } else {
-                    stringResource(R.string.setup_start_note)
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-            // The reference receiver's README makes this a prerequisite on some devices, and it is
-            // the opposite of the advice we had been giving (delete the phone's record / rotate the
-            // identity), so it goes where a first-run driver cannot miss it.
-            Text(
-                stringResource(R.string.setup_pairing_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Section(stringResource(R.string.section_recent_log))
-            // A plain column, not a lazy list: this screen already scrolls as a whole, and a nested
-            // lazy list inside a vertical scroll would be measured with an infinite height.
-            for (line in log.takeLast(SETUP_LOG_LINES)) {
-                Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            }
-        }
-    }
-
-    /**
-     * The QR code a phone scans instead of typing the code.
-     *
-     * It carries the head unit's own Bluetooth address, so the phone dials it directly instead of
-     * finding it on the air — the one path that does not depend on the 0xFDEE advertisement being
-     * recognised. The code is rebuilt whenever the address, the model or the PIN changes, because a
-     * QR that disagrees with the screen is worse than none.
-     */
-    @Composable
-    private fun PairingCode() {
-        val name = pairName()
-        val link = HiCarPairingCode.buildOrNull(
-            model = model,
-            bluetoothAddress = btAddress,
-            pin = pin,
-            deviceName = name,
-            supportsUsb = true,
-        )
-        val bitmap = remember(link) { link?.let { HiCarQrCode.bitmap(it, QR_PIXELS) } }
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.qr_content_description),
-                modifier = Modifier
-                    .size(QR_SIZE)
-                    .background(Color.White)
-                    .padding(UiSpace.tight),
-            )
-            Text(
-                stringResource(R.string.qr_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        } else {
-            val why = HiCarPairingCode.problem(model, btAddress, pin, name)
-            if (why != null) {
-                Text(stringResource(R.string.qr_unavailable, why), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -656,285 +562,89 @@ class HiCarHostActivity : ComponentActivity() {
     private fun pairName(): String = "HiCar-" + model.takeLast(4)
 
     /**
-     * The connected screen: the phone's picture, with the controls that have to stay reachable.
+     * The state sentence the page prints.
      *
-     * The picture is fitted into the space the chosen window mode leaves ([HiCarVideoFit]) and the
-     * rest of the screen stays black. Stretching it to fill would both look wrong and put every touch
-     * off, because the touch mapping uses the view's own size.
+     * Built here rather than inside the page because it needs the live permission list: a failed
+     * hotspot is usually a missing grant, and the sentence says which one (see `failureText`).
      */
-    @Composable
-    private fun SessionScreen() {
-        Box(modifier = Modifier.fillMaxSize()) {
-            FitVideo(modifier = Modifier.fillMaxSize())
-            Text(
-                describe(status),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(UiSpace.row)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = UiSpace.row, vertical = UiSpace.tight),
-            )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(UiSpace.overlay)
-                    .background(Color.Black.copy(alpha = 0.45f)),
-            ) {
-                // The entry the driver needs *during* a connection: the page is an overlay, so the
-                // session keeps running while a setting is changed.
-                TextButton(onClick = { settingsOpen = true }) { Text(stringResource(R.string.action_settings), color = Color.White) }
-                TextButton(onClick = ::stopReceiver) { Text(stringResource(R.string.action_stop), color = Color.White) }
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(UiSpace.overlay)
-                    .background(Color.Black.copy(alpha = 0.45f)),
-                verticalArrangement = Arrangement.spacedBy(UiSpace.snug),
-            ) {
-                if (sessionLogVisible) {
-                    Column(modifier = Modifier.padding(horizontal = UiSpace.row, vertical = UiSpace.tight)) {
-                        for (line in log.takeLast(SESSION_LOG_LINES)) {
-                            Text(
-                                line,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = Color.White.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
-                }
-                Row {
-                    // The two keys a phone screen cannot be driven without once it is mirrored: the
-                    // system back and home. They go through the same encrypted UIBC channel as
-                    // touches.
-                    TextButton(onClick = { sendKey(KEY_BACK, "back") }) { Text(stringResource(R.string.action_back), color = Color.White) }
-                    TextButton(onClick = { sendKey(KEY_HOME, "home") }) { Text(stringResource(R.string.action_home), color = Color.White) }
-                    TextButton(onClick = ::toggleMicrophone) {
-                        Text(if (microphoneEnabled) stringResource(R.string.session_mic_on) else stringResource(R.string.session_mic_off), color = Color.White)
-                    }
-                    TextButton(onClick = { sessionLogVisible = !sessionLogVisible }) {
-                        Text(if (sessionLogVisible) stringResource(R.string.action_hide_log) else stringResource(R.string.action_log), color = Color.White)
-                    }
-                }
-            }
-        }
-    }
+    private fun statusLine(): String = statusText(this, status, missingPermissions().toList())
 
-    /** The picture, sized to the largest rectangle with the stream's own shape that fits. */
-    @Composable
-    private fun FitVideo(modifier: Modifier = Modifier) {
-        BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
-            val fit = HiCarVideoFit.fit(
-                videoAspect = videoAspect,
-                containerWidth = constraints.maxWidth.toFloat(),
-                containerHeight = constraints.maxHeight.toFloat(),
-            )
-            if (!fit.isEmpty) {
-                val width = with(LocalDensity.current) { fit.width.toDp() }
-                val height = with(LocalDensity.current) { fit.height.toDp() }
-                VideoSurface(
-                    modifier = Modifier
-                        .width(width)
-                        .height(height)
-                        .background(Color.Black),
-                )
-            }
-        }
-    }
+    /** The connection block's snapshot; every value is one the block prints. */
+    private fun connectionUi(): ConnectionUiState = ConnectionUiState(
+        model = model,
+        bluetoothAddress = btAddress,
+        identity = identity(),
+        bluetoothReading = btReading,
+        bluetoothMessage = btReadMessage,
+        wiredEnabled = wiredEnabled,
+        cableAutoStart = cableAutoStart,
+        redialEnabled = redialEnabled,
+        restoreWifiEnabled = restoreWifiEnabled,
+        adbBusy = adbBusy,
+        adbState = adbStateText(adbState),
+        adbMessage = adbMessage,
+        ownModel = experimentalModel(),
+        testModel = TEST_MODEL,
+    )
 
     /**
-     * The connection block of the settings page.
+     * What the connection block may do.
      *
-     * Everything a phone keys its trust against: the advertised model, the head unit's Bluetooth
-     * address (the identity is derived from both), and the code. Each sentence next to a destructive
-     * button says what it costs, because the driver presses these before every attempt.
+     * The two text fields are the only place a keystroke leaves the page, and both are validated
+     * and persisted here rather than there: an id that is half typed must not become the
+     * advertised one.
      */
-    @Composable
-    private fun ConnectionSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-            OutlinedTextField(
-                value = model,
-                onValueChange = { value ->
-                    model = value.uppercase().take(8)
-                    // Persisted as soon as it is a whole id: the value a phone accepts must survive a
-                    // restart, or the next run silently advertises a different device.
-                    if (MODEL_PATTERN.matches(model)) rememberModel(model)
-                },
-                label = { Text(stringResource(R.string.conn_model_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            // The model id is the one payload field that can be varied without a rebuild, and it is
-            // the first thing a phone can reject: Huawei allocates these ids per product, so a random
-            // one is not a head unit any phone has ever seen.
-            TextButton(
-                onClick = {
-                    model = if (model == TEST_MODEL) experimentalModel() else TEST_MODEL
-                    rememberModel(model)
-                },
-            ) {
-                Text(
-                    if (model == TEST_MODEL) {
-                        stringResource(R.string.conn_model_own, experimentalModel())
-                    } else {
-                        stringResource(R.string.conn_model_test, TEST_MODEL)
-                    },
-                )
-            }
-            OutlinedTextField(
-                value = btAddress,
-                onValueChange = { value ->
-                    btAddress = value.uppercase().take(17)
-                    if (BLUETOOTH_PATTERN.matches(btAddress)) rememberBluetoothAddress(btAddress)
-                },
-                label = { Text(stringResource(R.string.conn_bt_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                TextButton(onClick = ::readBluetoothAddress, enabled = !btReading) {
-                    Text(if (btReading) stringResource(R.string.conn_bt_reading) else stringResource(R.string.conn_bt_read))
-                }
-            }
-            if (btReadMessage.isNotEmpty()) {
-                Text(btReadMessage, style = MaterialTheme.typography.bodySmall)
-            }
-            Text(
-                stringResource(R.string.conn_bt_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                stringResource(R.string.conn_identity_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            MonoLine(stringResource(R.string.conn_identity_current, identity()))
-            TextButton(onClick = { applyBluetoothIdentity() }) { Text(stringResource(R.string.action_derive_identity)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                Button(onClick = ::resetPairing) { Text(stringResource(R.string.action_reset_pairing)) }
-                Button(onClick = ::requestDiscoverable) { Text(stringResource(R.string.action_discoverable)) }
-                Button(onClick = ::rotateIdentity) { Text(stringResource(R.string.action_rotate_identity)) }
-            }
-            Text(
-                stringResource(R.string.conn_reset_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
+    private fun connectionActions(): ConnectionActions = ConnectionActions(
+        onModel = { value ->
+            model = value.uppercase().take(8)
+            // Persisted as soon as it is a whole id: the value a phone accepts must survive a
+            // restart, or the next run silently advertises a different device.
+            if (MODEL_PATTERN.matches(model)) rememberModel(model)
+        },
+        onToggleModel = {
+            model = if (model == TEST_MODEL) experimentalModel() else TEST_MODEL
+            rememberModel(model)
+        },
+        onBluetoothAddress = { value ->
+            btAddress = value.uppercase().take(17)
+            if (BLUETOOTH_PATTERN.matches(btAddress)) rememberBluetoothAddress(btAddress)
+        },
+        onReadBluetooth = ::readBluetoothAddress,
+        onDeriveIdentity = ::applyBluetoothIdentity,
+        onResetPairing = ::resetPairing,
+        onDiscoverable = ::requestDiscoverable,
+        onRotateIdentity = ::rotateIdentity,
+        onWired = ::applyWiredSetting,
+        onCableAutoStart = ::applyCableAutoStart,
+        onRedial = ::applyRedialSetting,
+        onRestoreWifi = ::applyRestoreWifiSetting,
+        onAccessibilitySettings = {
+            openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, getString(R.string.settings_accessibility))
+        },
+        onWifiSettings = {
+            openSystemSettings(Settings.ACTION_WIFI_SETTINGS, getString(R.string.settings_wifi))
+        },
+        onRequestAdb = ::requestAdb,
+        onRefreshAdb = { refreshAdbState() },
+    )
 
-            SettingSwitch(
-                title = stringResource(R.string.switch_wired_title),
-                detail = stringResource(R.string.switch_wired_detail),
-                checked = wiredEnabled,
-                onChange = ::applyWiredSetting,
-            )
-            SettingSwitch(
-                title = stringResource(R.string.switch_cable_start_title),
-                detail = stringResource(R.string.switch_cable_start_detail),
-                checked = cableAutoStart,
-                onChange = ::applyCableAutoStart,
-            )
-            SettingSwitch(
-                title = stringResource(R.string.switch_redial_title),
-                detail = stringResource(R.string.switch_redial_detail),
-                checked = redialEnabled,
-                onChange = ::applyRedialSetting,
-            )
-            SettingSwitch(
-                title = stringResource(R.string.switch_restore_wifi_title),
-                detail = stringResource(R.string.switch_restore_wifi_detail),
-                checked = restoreWifiEnabled,
-                onChange = ::applyRestoreWifiSetting,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                TextButton(
-                    onClick = {
-                        openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, getString(R.string.settings_accessibility))
-                    },
-                ) { Text(stringResource(R.string.action_usb_auto_confirm)) }
-                TextButton(
-                    onClick = { openSystemSettings(Settings.ACTION_WIFI_SETTINGS, getString(R.string.settings_wifi)) },
-                ) { Text(stringResource(R.string.action_open_wifi)) }
-            }
-            Text(
-                stringResource(R.string.usb_accessibility_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
+    private fun diagnosticsUi(): DiagnosticsUiState = DiagnosticsUiState(
+        probing = probing,
+        exporting = exporting,
+        canShare = exportUri != null,
+        exportNotice = exportNotice,
+        log = log,
+    )
 
-            Text(stringResource(R.string.section_vehicle_bus), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                Button(onClick = ::requestAdb, enabled = !adbBusy) {
-                    Text(if (adbBusy) stringResource(R.string.adb_waiting) else stringResource(R.string.action_adb_request))
-                }
-                TextButton(onClick = { refreshAdbState() }, enabled = !adbBusy) { Text(stringResource(R.string.action_recheck)) }
-            }
-            MonoLine("ADB：${adbStateText(adbState)}")
-            if (adbMessage.isNotEmpty()) {
-                Text(adbMessage, style = MaterialTheme.typography.bodySmall)
-            }
-            Text(
-                stringResource(R.string.adb_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-
-    /** A titled switch with its explanation; the settings page has five of these now. */
-    @Composable
-    private fun SettingSwitch(
-        title: String,
-        detail: String,
-        checked: Boolean,
-        onChange: (Boolean) -> Unit,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(detail, style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(checked = checked, onCheckedChange = onChange)
-        }
-    }
-
-    /** The diagnostic block: every probe the bring-up needs, on the page a driver can reach while connected. */
-    @Composable
-    private fun DiagnosticsSection() {
-        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                // The key store is what the bind exchange signs with, and a broken one is invisible
-                // until a phone is present. This runs the same calls without a phone.
-                Button(onClick = ::cryptoSelfTest, enabled = !probing) { Text(stringResource(R.string.action_crypto_test)) }
-                Button(onClick = ::showAudit) { Text(stringResource(R.string.action_device_audit)) }
-                // Explicitly triggered, read-only, and it says so: reading bt_config.conf needs su.
-                Button(onClick = ::rootProbe, enabled = !probing) { Text(stringResource(R.string.action_root_probe)) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                // The export survives the session: a failed attempt is usually over by the time the
-                // driver decides to report it, and a screenshot loses the part above the fold.
-                Button(onClick = ::exportLog, enabled = !exporting) {
-                    Text(if (exporting) stringResource(R.string.action_exporting) else stringResource(R.string.action_export))
-                }
-                // Only offered once there is a file: a permanently grey button reads as broken.
-                if (exportUri != null) Button(onClick = ::shareLog) { Text(stringResource(R.string.action_share)) }
-                // One press, sixty seconds, no advertisement of our own: the only way to read what a
-                // real head unit actually puts on the air.
-                Button(onClick = ::sniff) { Text(stringResource(R.string.action_sniff)) }
-            }
-            if (exportNotice.isNotEmpty()) MonoLine(exportNotice)
-            TextButton(onClick = ::clearLog) { Text(stringResource(R.string.action_clear_log)) }
-            Text(
-                stringResource(R.string.log_hint, SETTINGS_LOG_LINES),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            for (line in log.takeLast(SETTINGS_LOG_LINES)) {
-                Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            }
-        }
-    }
+    private fun diagnosticsActions(): DiagnosticsActions = DiagnosticsActions(
+        onCryptoSelfTest = ::cryptoSelfTest,
+        onDeviceAudit = ::showAudit,
+        onRootProbe = ::rootProbe,
+        onExport = ::exportLog,
+        onShare = ::shareLog,
+        onSniff = ::sniff,
+        onClearLog = ::clearLog,
+    )
 
     /** Applies a window mode to the live window, not just to preferences. */
     private fun selectWindowMode(mode: HiCarWindowMode) {
@@ -1938,7 +1648,7 @@ class HiCarHostActivity : ComponentActivity() {
                 identity = identity(),
                 connectionCode = pin,
                 running = running,
-                status = describe(status),
+                status = statusLine(),
                 // Collected at export time so the file always reflects the device as it is now, not
                 // as it was when the screen was opened.
                 audit = runCatching { HiCarDeviceAudit.collect(this) }.getOrDefault(emptyList()),
@@ -2201,54 +1911,9 @@ class HiCarHostActivity : ComponentActivity() {
         )
     }
 
-    private fun describe(status: HiCarStatus): String = when (status) {
-        is HiCarStatus.Idle -> getString(R.string.status_idle)
-        is HiCarStatus.PreparingNetwork -> getString(R.string.status_preparing)
-        is HiCarStatus.NetworkReady ->
-            getString(R.string.status_network_ready, status.ssid, status.address, status.backend)
-        is HiCarStatus.Advertising -> getString(R.string.status_advertising)
-        is HiCarStatus.WaitingForPhone -> getString(R.string.status_waiting)
-        is HiCarStatus.ChannelNegotiated -> getString(R.string.status_channel)
-        is HiCarStatus.Authenticating -> getString(R.string.status_authenticating)
-        is HiCarStatus.Authenticated -> getString(R.string.status_authenticated)
-        is HiCarStatus.ControlChannelReady -> getString(R.string.status_control_ready)
-        is HiCarStatus.Streaming -> getString(R.string.status_streaming)
-        is HiCarStatus.Wired -> getString(R.string.status_wired, status.address)
-        is HiCarStatus.Blocked -> getString(R.string.status_blocked, status.blocker.message)
-        is HiCarStatus.Failed -> failureText(status.reason)
-        is HiCarStatus.Stopped -> getString(R.string.status_stopped)
-    }
-
-    /**
-     * A failure the driver can act on, not a protocol token.
-     *
-     * "hotspot" is nearly always the location grant: Wi-Fi Direct and LocalOnlyHotspot both refuse
-     * without it, and the refusal only surfaces after the phone has finished HiChain — which reads
-     * like an authentication fault even though the handshake succeeded. Naming the permission here is
-     * the difference between a driver who fixes it in ten seconds and one who reports a protocol bug.
-     */
-    private fun failureText(reason: String): String = when {
-        reason.startsWith("hotspot") && missingPermissions().isNotEmpty() ->
-            getString(
-                R.string.fail_no_permission,
-                missingPermissions().joinToString { it.substringAfterLast('.') },
-            )
-        reason.startsWith("hotspot") -> getString(R.string.fail_no_hotspot, reason)
-        else -> getString(R.string.fail_generic, reason)
-    }
-
     private companion object {
         const val MAX_LOG_LINES = 200
         const val MAX_HISTORY_LINES = 5_000
-
-        /** How much of the log each surface shows; the export always carries all of it. */
-        const val SETUP_LOG_LINES = 12
-        const val SESSION_LOG_LINES = 6
-        const val SETTINGS_LOG_LINES = 40
-
-        /** Rendered large and scaled down by Compose: a 512 px code survives a 150 dp box. */
-        const val QR_PIXELS = 512
-        val QR_SIZE = UiSize.qr
 
         /** `adb logcat -s HiCar` on a head unit: short, and stable across sessions. */
         const val LOG_TAG = "HiCar"

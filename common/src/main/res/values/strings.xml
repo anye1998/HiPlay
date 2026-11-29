@@ -62,6 +62,8 @@
     <string name="action_open_wifi">打开 WiFi 设置</string>
     <string name="usb_accessibility_help">「USB 授权自动确认」需要你在系统的无障碍设置里启用「HiCar USB 授权」：插线时系统会弹一个「允许访问 USB 设备」，启用后自动点掉。它只认同时含 USB 字样和允许/确定按钮的窗口，别的一律不碰。</string>
     <string name="section_vehicle_bus">车速总线（ADB 授权）</string>
+    <!-- The shell's state, with the label in front of it -->
+    <string name="conn_adb_state">ADB：%1$s</string>
     <string name="adb_waiting">等待车机确认…</string>
     <string name="action_adb_request">获取 ADB 授权</string>
     <string name="action_recheck">重新检测</string>

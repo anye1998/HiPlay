@@ -6,7 +6,7 @@
 
 ## 一、结论摘要
 
-- **能发版的部分是健康的**：`shared` + `common` 单测 314 项全绿（297 + 17），`:mobile:lintDebug` 只有
+- **能发版的部分是健康的**：`shared` + `common` 单测 321 项全绿（297 + 24），`:mobile:lintDebug` 只有
   1 条 unused-resource，`0.2.30` 可构建可签名。
 - ~~有一个模块已经坏了~~ **已处理**：`:automotive` 连资源都链不上（缺 `string/app_name`、`xml/locales_config`），
   而它一行源码都没有，CI 也从不构建它 —— 是删 CarPlay 时留下的空壳，已连同模块声明、Car App 依赖一起删除。
@@ -128,4 +128,4 @@ CarPlay 的资源里，随 `007c518` 一起删掉了。
 - 文案资源化与尺寸 token 化（见 P1-5、P1-6）；新增 `HiCarSettingsScreenTest` 渲染设置页两种状态。
 - 删除 `:automotive` 模块、三个零引用类（保留被用到的异常类型）、Car App 依赖与未使用资源；
   同步 `README.md`、`docs/HICAR_RECON.md`（模块表原本还写着 AirPlay/iAP2/`samples`）、`docs/BUILD.md`、
-  `docs/HOTSPOT_JOIN_VALIDATION.md` 的过时命令。清理后：单测 314 项全绿、lint 0 条、APK 可构建。
+  `docs/HOTSPOT_JOIN_VALIDATION.md` 的过时命令。清理后：单测 321 项全绿（界面拆分后）、lint 0 条、APK 可构建。

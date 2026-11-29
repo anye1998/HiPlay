@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.ui.MonoLine
+import com.shilapi.xcertplay.ui.Section
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
 import com.shilapi.xcertplay.hicar.HiCarFrameRateMode
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
@@ -561,30 +563,4 @@ private fun SliderRow(
         )
         Text(detail, style = MaterialTheme.typography.bodySmall)
     }
-}
-
-/** A heading with a rule under it: the sections have no cards, so the rule is what separates them. */
-@Composable
-internal fun Section(title: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = UiSpace.row)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = UiSpace.tight)
-                .height(UiSpace.hairline)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
-    }
-}
-
-/** Monospaced text for the values a report has to quote verbatim. */
-@Composable
-internal fun MonoLine(text: String, color: Color = Color.Unspecified) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        fontFamily = FontFamily.Monospace,
-        color = color,
-    )
 }

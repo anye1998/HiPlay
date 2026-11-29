@@ -1,5 +1,19 @@
 # Unreleased — HiCar only
 
+- **The three pages moved out of the activity.** `HiCarHostActivity.kt` was 2,307 lines and every
+  page was a private `@Composable` method on it, so a page could read `status`, write `settingsOpen`
+  and call `startReceiver`. The screens now live in `ui/` and take a state snapshot plus a bundle of
+  callbacks (`SetupUiState`, `SessionUiState`, `ConnectionUiState` + `ConnectionActions`, …); the
+  activity keeps the host — state, controller, touch mapping, keys, log — at 1,972 lines.
+  `statusText`/`failureText` moved with them, so the sentence the setup page prints and the one the
+  exported report carries are produced by the same function. `VideoSurface` stays in the activity:
+  the surface belongs to the decoder and to the touch mapping, and the page is given a slot that is
+  only ever sized. Behaviour and layout are unchanged — this is a move.
+- **`HiCarScreensTest` draws all three pages** in the branches that print different things: idle,
+  on air with a real QR code (ZXing encodes and the bitmap is drawn), on air with a code that cannot
+  be built, the session with the log open and closed, the diagnostics with and without a file to
+  share. `statusText` is checked for every status. Composition was verified to actually happen, so
+  these are not green no-ops.
 - **UI copy moved into `strings.xml`, and the screens stopped carrying their own copy.** Both screens
   now read 199 strings from `common/res/values/strings.xml`, which is the default locale — a head unit
   booting in English still shows the Chinese labels rather than blanks. Three option enums dropped

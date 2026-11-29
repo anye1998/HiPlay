@@ -215,3 +215,34 @@ display: offering 1920×942 at 288 dpi (panel 1920×1080 @ 240 dpi logical 1600�
 
 **验证情况**：2026-11-28 22:46 的包（0.2.23）是这次改动的第一版，实车效果待确认；单测覆盖了
 本车参数、换档位不变形、缩放方向与钳位。
+
+## 九、页面代码在哪里（2026-11-29 拆分）
+
+这三个页面原来都是 `HiCarHostActivity` 里的私有 `@Composable` 方法，一个页面能直接读 `status`、
+写 `settingsOpen`、调 `startReceiver` —— 整个接收端是一个命名空间，`HiCarHostActivity.kt` 长到
+2,307 行。现在页面搬到 `common/src/main/java/com/shilapi/xcertplay/ui/`：
+
+| 文件 | 内容 |
+| --- | --- |
+| `ui/SetupScreen.kt` | 连接页 + 配对二维码 |
+| `ui/SessionScreen.kt` | 会话页 + 画面等比适配（`FitVideo`） |
+| `ui/ConnectionSection.kt` | 设置页的「连接」分区 + `SettingSwitch` |
+| `ui/DiagnosticsSection.kt` | 设置页的「诊断」分区与日志尾巴 |
+| `ui/HiCarUiState.kt` | 四个状态快照、两组回调、日志尾巴行数（`UiLogTail`） |
+| `ui/HiCarStatusText.kt` | `statusText` / `failureText`：状态那一句话 |
+| `ui/UiPrimitives.kt` | `Section`、`MonoLine` |
+| `HiCarHostActivity.kt` | 只剩宿主：状态、控制器、触摸映射、按键、日志、`Content()` |
+
+页面现在只接收两样东西：一个**状态快照**（`SetupUiState` 等，字段都是页面上真正印出来的值）和
+一组**回调**（`ConnectionActions` 等）。因此：
+
+- 页面改不了接收端的东西，除非有具名回调 —— 以前「谁知道 `settingsOpen` 能在这里被赋值」；
+- 页面里不再有 `when (status)` 分支，句子由 `statusText` 解析好再传进来；
+- 页面可以在没有 Activity、没有控制器、没有手机的测试里画出来，见 `HiCarScreensTest`。
+
+`VideoSurface`（`TextureView` + 触摸）**留在 Activity**：它属于解码器和触摸映射，界面层只是给它
+一个尺寸。会话页通过 `video: @Composable (Modifier) -> Unit` 这个槽拿到它 —— 只被尺寸约束，绝不拉伸，
+这是触摸映射正确的前提。
+
+**硬约束没变**：设置页仍然叠在同一个 Activity 里。拆出来的是文件，不是 Activity；多开一个 Activity
+会让本页 `onPause`，`TextureView` 的 `SurfaceTexture` 随之黑掉。
