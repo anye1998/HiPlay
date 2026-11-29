@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **Audio: the phone really splits, and both lanes were being called music.** The 19:14 log carries two
+  streams (tails 8 and 4096) and every one of them on the media lane. Three defects, all ported now:
+  the payload tail is a *lane* number (`(1000 + tail) & 0xFFF`), so 4096 is lane 1000 = bus 0 =
+  navigation, not "outside the range"; splitting is a session state entered by evidence, not a
+  per-packet mapping, so bus 0 only means navigation once the phone has shown it splits (bus 8
+  packets, a split focus message, or a policy with multiPolicy); and with a tail the prefix's length
+  field does not apply, so ADTS has to be looked for between the prefix and the tail. Once splitting
+  is known the music lane also stops moving to the navigation channel for a prompt — the prompt has
+  a lane of its own. `HiCarAudioRouter` is the reference's state machine with 13 tests;
+  `HiCarAudioBus.laneOf` does the lane arithmetic with the real numbers from the log.
 - **Audio: guidance goes back to the unit's navigation channel while it talks.** Before the OpenHC
   port the sink had `setStreamType`, and the controller called it with the unit's navigation channel
   (14) on every guidance event — the 2026-11-20 session recorded that working. The port replaced it

@@ -73,21 +73,33 @@ class HiCarAudioPayloadTest {
     }
 
     @Test
-    fun `a bus tail names the stream and is not played`() {
-        val samples = ramp(600)
-        val tail = busyTail(1000)
+    fun `a bus tail names the stream and does not change what is played`() {
+        // The 2026-11-29 19:14 log: music carries tail 8, the split guidance lane carries 4096 - the
+        // full policy lane number, which is (1000 + 4096) & 0xFFF = 1000, bus 0. Reading those as bus
+        // numbers directly put both streams on the media channel, which is why guidance came out of
+        // the same speaker as the music.
+        val aac = byteArrayOf(0x21, 0x10, 0x05, 0x60, 0x11, 0x22, 0x33)
+        val frame = adts(aac)
         val media = HiCarAudioMedia()
         media.declareFormat(48_000, 2)
 
-        // A payload with a bus tail says so in the third and fourth bytes of the prefix.
-        val payload = prefix(samples.size + 4, tail = true) + samples + tail
-        val frame = media.receive(rtp(payload, sequence = 1, ssrc = 1100)).single()
+        val music = media.receive(
+            rtp(prefix(frame.size + 4, tail = true) + frame + busyTail(8), sequence = 1, ssrc = 1100),
+        ).single()
+        assertEquals(HiCarAudioCodec.AAC, music.codec)
+        assertEquals(HiCarAudioRoute.MEDIA, music.route)
+        assertEquals(1008, music.stream)
+        assertArrayEquals(aac, music.data)
 
-        assertEquals(HiCarAudioCodec.PCM, frame.codec)
-        // 1000 is the lane for bus 0, which is the split navigation bus when the phone uses one.
-        assertEquals(HiCarAudioRoute.NAVIGATION, frame.route)
-        assertEquals(1000, frame.stream)
-        assertArrayEquals(samples, frame.data)
+        // The music packet above is the evidence that the phone splits, so the next lane goes to
+        // navigation on its own - no focus message needed for the test.
+        val prompt = media.receive(
+            rtp(prefix(frame.size + 4, tail = true) + frame + busyTail(4096), sequence = 2, ssrc = 1100),
+        ).single()
+        assertEquals(HiCarAudioCodec.AAC, prompt.codec)
+        assertEquals(HiCarAudioRoute.NAVIGATION, prompt.route)
+        assertEquals(1000, prompt.stream)
+        assertArrayEquals(aac, prompt.data)
     }
 
     @Test

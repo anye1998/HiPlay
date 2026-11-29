@@ -241,3 +241,64 @@ Robolectric 没有声卡，所以"好不好听"验不了；验的是**建在哪�
 | 声音走哪条通道由设置决定，改动下次生效 | `HiCarAudioSettingsStore` | 设置页变成摆设 |
 
 这张表的意义：下次再动 `sink`，逐条对一遍即可，不必靠上车才发现少了一条。新增行为也请往这张表里加一行。
+
+## 2026-11-29 19:14 的实测：手机**确实分了两路**，是我们把两路都当成音乐
+
+这份日志第一次证明分流在真车上成立，也第一次看清我们错在哪：
+
+```
+speaker: phone declares 48000 Hz, 2 channel(s), codec 0; ParaAudio=…
+audio: a payload tail names bus 8, which is outside the documented range; using the SSRC
+audio: payload is AAC — an ADTS frame behind the 12-byte prefix
+audio: media lane started, AAC 48000 Hz, 2 channel(s), 自动
+audio: guidance is talking …; the music lane moves to 声道 14
+audio: media lane moved to 声道 14
+audio: 400 PCM block(s) on media; frames by stream: 8=409, 4096=46     ← 两路，全在 media
+```
+
+**两路是真的**：`8` 和 `4096` 是两个不同的流，导航播报开始后 `4096` 才出现。三处错误让它们都落到 media：
+
+### 1. 包尾是「路号」，不是「路号减 1000 的值」
+
+参考 `AudioBus.lane` 的写法是 `(1000 + 包尾) & 0xFFF`。手机写的是策略串里的**完整路号**：
+分流那一路是 **4096**，而 SSRC 里同一路已经回绕成 1000。所以
+
+```
+(1000 + 8)    & 0xFFF = 1008  → 第 8 路（音乐）
+(1000 + 4096) & 0xFFF = 1000  → 第 0 路（导航）
+```
+
+我原来直接把包尾当路号用：8 和 4096 都不在 1000..1063，于是「未知路号」，退回按 SSRC 判断，
+两路都被判成设备默认 → media。日志里那句 `a payload tail names bus 8, which is outside the documented
+range; using the SSRC` 就是我自己写下的错误证据。
+
+### 2. 缺了分流的**状态机**，只有一个「每包现算」的映射
+
+参考的 `AudioRouter` 把「手机是否分流」当成会话级状态，进入条件（任一即成立）：
+
+- 分流焦点消息（设备 module 4，type 14 / 16）；
+- 带非空 `multiPolicy` 的策略消息（type 15）；
+- 第 8 路上出现包。
+
+进入之后：第 8 路 = 媒体；第 0 路 → 最近一条「要焦点」的分流消息所指的用途（默认导航）；其他路 = 媒体。
+**没进入之前一律当媒体**——因为手机不分流时导航就混在音乐那一路里。
+
+我原来只有 `HiCarAudioRoute.of(usage, bus)`，逐包算，两种情况分不开，于是导航要么被判成 media，
+要么（在旧版）整条流被搬去导航声道、把音乐也带走了。
+
+### 3. 带包尾的包，前缀里那个长度字段不作数
+
+`trailerBus` 的注释写明：带包尾时，去掉 12 字节头和 4 字节包尾，中间全是数据，头里声明的长度不适用。
+所以 ADTS 要从「前缀之后、包尾之前」这一段去找。我原来先按声明长度去比，找不到 ADTS 就落进
+「裸 AAC」分支——声音能出来纯属侥幸（ADTS 头被当成裸帧的一部分丢掉，解码器靠 csd-0 硬解）。
+
+### 现在的行为
+
+- `HiCarAudioBus.laneOf(ssrc, trailer)`：包尾按 `(1000+尾)&0xFFF` 归约；
+- `HiCarAudioRouter`：分流状态机，规则与参考一致，13 个单测覆盖（含「分流前第 0 路仍是音乐」）；
+- 一旦判定分流，媒体 lane **不再**为播报切到导航声道（播报有自己的 lane），切了反而会让音乐跳一下；
+- 日志：`a packet arrived on bus 8, so the phone splits its audio …`、`bus 0 now goes to navigation`，
+  以及 `navigation lane started, AAC 48000 Hz, 2 channel(s), 声道 14`。
+
+**下一次日志该看到**：`frames by stream: 1008=…, 1000=…`（两路分开计），且
+`navigation lane started … 声道 14` 与 `media lane started … 声道 3` 并存。

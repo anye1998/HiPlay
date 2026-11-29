@@ -41,11 +41,11 @@ class HiCarAudioLaneTest {
     @Test
     fun `usage decides the route before the bus does`() {
         assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(12, HiCarAudioBus.MUSIC))
-        assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(1, HiCarAudioBus.NAVIGATION))
+        assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(1, HiCarAudioBus.SPLIT))
         assertEquals(HiCarAudioRoute.CALL, HiCarAudioRoute.of(2, 0))
         assertEquals(HiCarAudioRoute.RINGTONE, HiCarAudioRoute.of(6, 0))
         // An unlabelled stream is decided by the bus: 0 is the split navigation bus.
-        assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(0, HiCarAudioBus.NAVIGATION))
+        assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(0, HiCarAudioBus.SPLIT))
         assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(0, HiCarAudioBus.MUSIC))
     }
 

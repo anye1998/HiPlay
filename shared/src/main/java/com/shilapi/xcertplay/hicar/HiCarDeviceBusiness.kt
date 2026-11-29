@@ -43,6 +43,16 @@ internal class HiCarDeviceBusiness(
      */
     private val onNavFocus: (Boolean) -> Unit = {},
     /**
+     * A phone audio-focus message (device module 4, types 1-5, 14, 15, 16 and 57).
+     *
+     * [split] marks the split-focus message (14, 16), [request] means it wants focus rather than
+     * dropping it, [route] is the usage it named, and [multiPolicy] says a policy message (15) came
+     * with a non-empty multi-bus policy. These four are what tell the router that the phone really
+     * split guidance into its own lane — the one thing that makes the two sounds separable.
+     */
+    private val onAudioFocus: (split: Boolean, request: Boolean, route: HiCarAudioRoute?, multiPolicy: Boolean) -> Unit =
+        { _, _, _, _ -> },
+    /**
      * The canvas and density announced in the display service.
      *
      * The phone lays its whole HiCar desktop out from these two numbers, so they have to be the real
@@ -83,6 +93,7 @@ internal class HiCarDeviceBusiness(
         if (module == HiCarCodes.DMSDP_MODULE_ENTRY.toLong() && type == HiCarCodes.DMSDP_TYPE_NAV_FOCUS) {
             return navFocus(body)
         }
+        if (module == MODULE_AUDIO && type in AUDIO_FOCUS_TYPES) return audioFocus(type.toInt(), body)
         if (module != HiCarCodes.DMSDP_MODULE_DEVICE.toLong() || type != HiCarCodes.DMSDP_TYPE_WILDCARD) {
             onLog("DMSDP device module: module $module type $type ignored")
             return emptyList()
@@ -98,6 +109,55 @@ internal class HiCarDeviceBusiness(
                 emptyList()
             }
         }
+    }
+
+    /**
+     * One phone audio-focus message, decoded to the four facts the router needs.
+     *
+     * Ported from `PhoneAudioFocus` in OpenHC 0.3.0:
+     *
+     * | type | body | meaning |
+     * | --- | --- | --- |
+     * | 1-4 | a decimal usage, e.g. `1` | wants focus for that usage (the type is the kind of focus) |
+     * | 5 | the same | lets go of it |
+     * | 14, 16 | `{"contentType":…,"focusType":…,"usage":…}` | focus for one split lane: 1-4 wants, 5 drops |
+     * | 15 | `{"multiPolicy":…}` | the multi-bus policy; a non-empty policy means the phone is splitting |
+     * | 57 | — | drops every focus |
+     *
+     * Nothing is answered: these are notifications. A body that does not parse is logged and left
+     * alone, because a broken focus message must not end the session that carries the picture.
+     */
+    private fun audioFocus(type: Int, body: ByteArray): List<ByteArray> {
+        val text = String(body, StandardCharsets.UTF_8).trim()
+        val json = runCatching { JSONObject(text) }.getOrNull()
+        val split = type == TYPE_SPLIT || type == TYPE_SPLIT_2
+        fun intField(name: String): Int? = json?.optString(name, "")?.trim()?.toIntOrNull()
+        val usage = when {
+            type in 1..5 -> text.toIntOrNull()
+            else -> intField("usage")
+        }
+        val focusType = intField("focusType")
+        val request = when {
+            type in 1..4 -> true
+            split -> focusType != null && focusType in 1..4
+            else -> false
+        }
+        val policy = json?.optString("multiPolicy", "").orEmpty()
+        val multiPolicy = type == TYPE_POLICY && policy.isNotEmpty() && policy != "null"
+        val route = usage?.let { HiCarAudioRoute.ofUsage(it) }
+        val what = when {
+            type == TYPE_ABANDON_ALL -> "drops every focus"
+            type == TYPE_POLICY -> "policy" + (if (multiPolicy) " with multiPolicy (the phone splits)" else " without multiPolicy")
+            request -> "wants focus"
+            else -> "drops focus"
+        }
+        onLog(
+            "phone audio focus: type $type" + (if (split) ", split" else "") + "; $what" +
+                (usage?.let { "; usage $it" } ?: "") +
+                (route?.let { " (${it.name.lowercase()})" } ?: ""),
+        )
+        onAudioFocus(split, request, route, multiPolicy)
+        return emptyList()
     }
 
     /**
@@ -335,6 +395,14 @@ internal class HiCarDeviceBusiness(
     }
 
     private companion object {
+        /** Device messages on module 4 are the phone's audio statements. */
+        const val MODULE_AUDIO = 4L
+        const val TYPE_SPLIT = 14
+        const val TYPE_SPLIT_2 = 16
+        const val TYPE_POLICY = 15
+        const val TYPE_ABANDON_ALL = 57
+        val AUDIO_FOCUS_TYPES = setOf(1L, 2L, 3L, 4L, 5L, 14L, 15L, 16L, 57L)
+
         const val DEVICE_NAME = "HiCarLab"
         const val DISPLAY_SERVICE_ID = "display1"
         const val SPEAKER_SERVICE_ID = "speaker1"

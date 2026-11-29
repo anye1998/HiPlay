@@ -1298,6 +1298,11 @@ class HiCarController(
         microphoneReady = { microphoneReady },
         onMediaEndpoint = { port -> startHiSight(port) },
         onNavFocus = { active -> routeNavigation(active) },
+        // The phone's own audio-focus statements: they are the only evidence that it splits
+        // guidance into its own lane, and therefore the only reason the music lane can stay put.
+        onAudioFocus = { split, request, route, multiPolicy ->
+            speakerSession?.onPhoneAudioFocus(split, request, route, multiPolicy)
+        },
         geometry = { display },
     )
 

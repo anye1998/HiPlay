@@ -34,7 +34,7 @@ class HiCarAudioBusTest {
         assertEquals(HiCarAudioRoute.RINGTONE, HiCarAudioRoute.of(6, 8))
         assertEquals(HiCarAudioRoute.VOICE, HiCarAudioRoute.of(4, 8))
         // No usage: the split navigation bus still means navigation, anything else is music.
-        assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(0, HiCarAudioBus.NAVIGATION))
+        assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(0, HiCarAudioBus.SPLIT))
         assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(0, HiCarAudioBus.MUSIC))
     }
 }

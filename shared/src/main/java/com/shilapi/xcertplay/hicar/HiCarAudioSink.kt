@@ -100,6 +100,16 @@ internal class HiCarAudioSink(
      */
     @Volatile private var navigationPrompts = false
 
+    /**
+     * True once the phone has shown it splits guidance into its own lane.
+     *
+     * Set by the session from the router, which is the only place that sees the evidence (bus 8
+     * packets, split focus messages, the multi-bus policy). It matters here because it decides
+     * whether a prompt has to move the music lane: when guidance has a lane of its own, the music
+     * stays where it is and the navigation lane carries the prompt.
+     */
+    @Volatile var splitAudio: Boolean = false
+
     /** True when the platform has an AAC decoder; without one, the speaker stays unannounced. */
     val ready: Boolean
 
@@ -173,10 +183,9 @@ internal class HiCarAudioSink(
         }
     }
 
-    /** True once the phone has really produced a separate navigation stream. */
-    private fun navigationSplit(): Boolean = synchronized(lanes) {
-        lanes.containsKey(HiCarAudioRoute.NAVIGATION)
-    }
+    /** True when guidance has a lane of its own, by the router's verdict or by a lane existing. */
+    private fun navigationSplit(): Boolean =
+        splitAudio || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
 
     /**
      * Sets the gain for the three lanes the speed curve may drive, in dB.

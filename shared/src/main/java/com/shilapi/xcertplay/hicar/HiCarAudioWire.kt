@@ -42,7 +42,11 @@ internal class HiCarAudioFrame(
  * Ported from `AudioMedia` in huducat586/hicar-android-receiver (MIT), from Aki894/CarLink
  * `audio_media.py` (MIT).
  */
-internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
+internal class HiCarAudioMedia(
+    private val onLog: (String) -> Unit = {},
+    /** Where each packet belongs; the split state lives here for the whole session. */
+    val router: HiCarAudioRouter = HiCarAudioRouter(),
+) {
     private class Packet(val timestamp: Long, val frames: List<HiCarAudioFrame>?)
     private class Stream(var expected: Int) {
         var timestamp = -1L
@@ -57,7 +61,6 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
     }
 
     private val streams = HashMap<Int, Stream>()
-    private var trailerNoted = false
     private var probes = 0
     private var framingProbes = 0
 
@@ -101,9 +104,6 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         // which was enough to split streams but threw the "what is this sound for" part away.
         var ssrc = 0L
         for (index in 8..11) ssrc = (ssrc shl 8) or (rtp[index].toLong() and 0xFF)
-        val busFromSsrc = HiCarAudioBus.busOf(ssrc)
-        // The native stream key is the low twelve bits of the SSRC.
-        val streamFromSsrc = ((rtp[10].toInt() and 0x0F) shl 8) or (rtp[11].toInt() and 0xFF)
         var start = RTP_HEADER_BYTES + (rtp[0].toInt() and 0x0F) * 4
         var end = rtp.size
         if (start > end) throw HiCarWireException("audio CSRC")
@@ -117,17 +117,16 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
             end -= padding
         }
         if (start >= end) throw HiCarWireException("audio empty RTP")
-        // When the phone splits the audio, the bus number can also be four trailing bytes inside the
-        // payload — and then the low twelve bits of the SSRC change from packet to packet, so the
-        // tail is the better name for the stream. It has to be read before anything is copied out.
+        // When the phone splits the audio, the lane number can also be four trailing bytes inside the
+        // payload — and it is the full policy value (4096 for the split lane) where the SSRC has
+        // already wrapped to 1000. laneOf reduces both the same way, which is what makes the split
+        // lane come out as bus 0 instead of "outside the range".
         val trailer = HiCarPayloadHeader.trailerBus(rtp, start, end - start)
-        val bus = if (trailer >= 0) HiCarAudioBus.busOfLane(trailer) else busFromSsrc
-        if (trailer >= 0 && bus < 0 && !trailerNoted) {
-            trailerNoted = true
-            onLog("audio: a payload tail names bus $trailer, which is outside the documented range; using the SSRC")
-        }
-        val route = HiCarAudioRoute.of(HiCarAudioBus.usageOf(ssrc), if (bus >= 0) bus else busFromSsrc)
-        val streamId = if (trailer >= 0) (trailer and 0xFFFF).toInt() else streamFromSsrc
+        val lane = HiCarAudioBus.laneOf(ssrc, trailer)
+        val bus = HiCarAudioBus.busOfLane(lane)
+        router.onBus(bus)?.let(onLog)
+        val route = router.route(bus, HiCarAudioBus.usageOf(ssrc))
+        val streamId = lane.toInt()
         if (probes < PROBE_PACKETS && HiCarDebug.enabled("debug.hicar.audio")) {
             probes++
             // The one place a per-packet purpose marker could hide is the RTP header itself, and it
@@ -192,6 +191,7 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
 
     @Synchronized
     fun reset() {
+        router.reset()
         for (stream in streams.values) {
             for (packet in stream.pending.values) packet.frames?.forEach { it.wipe() }
         }
@@ -221,40 +221,35 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         trailer: Long,
     ): List<HiCarAudioFrame> {
         val length = end - start
-        val prefixed = HiCarPayloadHeader.adtsLength(payload, start, length)
-        if (prefixed > 0) {
-            noteCodec(state, HiCarAudioCodec.AAC, "an ADTS frame behind the 12-byte prefix")
-            val at = start + HiCarPayloadHeader.SIZE
-            return adts(payload, at, at + prefixed, streamId, route)
+        // Where the sound starts and ends. With a bus tail the prefix's length field does not apply
+        // (the reference says so): everything between the prefix and those four bytes is data. That
+        // is the shape this phone sends while it splits, so getting it wrong dropped the ADTS frame
+        // into the "bare access unit" path.
+        val declared = HiCarPayloadHeader.declaredLength(payload, start, length)
+        val at = if (declared > 0 || trailer >= 0) start + HiCarPayloadHeader.SIZE else start
+        val size = when {
+            trailer >= 0 -> length - HiCarPayloadHeader.SIZE - HiCarPayloadHeader.TRAILER_BUS_BYTES
+            declared > 0 -> declared
+            else -> length
         }
-        if (HiCarAdtsHeader.looksLike(payload, start, length)) {
-            noteCodec(state, HiCarAudioCodec.AAC, "in-band ADTS")
-            return adts(payload, start, end, streamId, route)
-        }
-        // Where the sound starts: after the prefix, and before the bus tail when the phone wrote one.
-        val declared = HiCarPayloadHeader.pcmLength(payload, start, length)
-        val at: Int
-        val size: Int
-        when {
-            trailer >= 0 -> {
-                at = start + HiCarPayloadHeader.SIZE
-                size = length - HiCarPayloadHeader.SIZE - HiCarPayloadHeader.TRAILER_BUS_BYTES
-            }
-            declared > 0 -> {
-                at = start + HiCarPayloadHeader.SIZE
-                size = declared
-            }
-            else -> {
-                at = start
-                size = length
-            }
+        if (size > 0 && HiCarAdtsHeader.looksLike(payload, at, size)) {
+            noteCodec(
+                state,
+                HiCarAudioCodec.AAC,
+                "an ADTS frame" + when {
+                    trailer >= 0 -> " behind the 12-byte prefix, in front of the $trailer lane tail"
+                    declared > 0 -> " behind the 12-byte prefix"
+                    else -> " with no prefix"
+                },
+            )
+            return adts(payload, at, at + size, streamId, route)
         }
         val judgeable = HiCarPcmProbe.canJudge(size, declaredChannels)
         val pcmLike = if (judgeable) {
             HiCarPcmProbe.looksLike(payload, at, size, declaredChannels)
         } else {
             // Too short to tell: a stream that is already known to be PCM stays PCM, anything else
-            // is left to the encoding this build asked for.
+            // is left to the encoding this build asked the phone for.
             state.codec == HiCarAudioCodec.PCM
         }
         if (pcmLike && size >= 2) {
@@ -262,7 +257,7 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
                 state,
                 HiCarAudioCodec.PCM,
                 "16-bit PCM" + when {
-                    trailer >= 0 -> " behind the 12-byte prefix, with a $trailer bus tail"
+                    trailer >= 0 -> " behind the 12-byte prefix, with a $trailer lane tail"
                     declared > 0 -> " behind the 12-byte prefix"
                     else -> " with no prefix at all"
                 },

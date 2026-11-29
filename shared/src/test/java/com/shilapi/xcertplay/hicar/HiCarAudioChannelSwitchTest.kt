@@ -92,6 +92,76 @@ class HiCarAudioChannelSwitchTest {
         }
     }
 
+    @Test
+    fun aSplitStreamPutsGuidanceOnItsOwnChannelAndLeavesTheMusicAlone() {
+        val messages = CopyOnWriteArrayList<String>()
+        val sink = HiCarAudioSink(
+            context,
+            { message -> messages += message },
+            HiCarAudioSettings(mediaStream = 3, navigationStream = 14),
+        )
+        val media = HiCarAudioMedia(onLog = { message -> messages += message })
+        // The receiver's two lines, repeated here so the test drives the same wiring: once the router
+        // says the phone splits, the sink is told, and a prompt no longer moves the music.
+        val push: (HiCarAudioFrame) -> Unit = { frame ->
+            if (media.router.splitting) sink.splitAudio = true
+            sink.offer(frame)
+        }
+        try {
+            // Music (bus 8, tail 8) then a guidance prompt (bus 0, tail 4096), as in the 19:14 log.
+            media.receive(rtpWithTail(8, sequence = 1)).forEach(push)
+            media.receive(rtpWithTail(4096, sequence = 2)).forEach(push)
+
+            awaitLane(messages, "navigation lane started")
+            assertTrue(
+                "guidance has to get a lane of its own on the navigation channel: $messages",
+                messages.any { it.contains("navigation lane started") && it.contains("声道 14") },
+            )
+            assertTrue(
+                "the music must not be moved once guidance has its own lane: $messages",
+                messages.none { it.contains("lane moved") },
+            )
+        } finally {
+            sink.close()
+        }
+    }
+
+    /** A packet the way this phone sends it while splitting: prefix, ADTS frame, lane tail. */
+    private fun rtpWithTail(tail: Int, sequence: Int): ByteArray {
+        val aac = ByteArray(40) { (it + 1).toByte() }
+        val frame = ByteArray(aac.size + 7)
+        frame[0] = 0xFF.toByte()
+        frame[1] = 0xF1.toByte()
+        frame[2] = ((1 shl 6) or (3 shl 2)).toByte()
+        frame[3] = ((2 shl 6) or (((aac.size + 7) ushr 11) and 3)).toByte()
+        frame[4] = (((aac.size + 7) ushr 3) and 0xFF).toByte()
+        frame[5] = ((((aac.size + 7) and 7) shl 5) or 0x1F).toByte()
+        frame[6] = 0xFC.toByte()
+        aac.copyInto(frame, 7)
+
+        val prefix = ByteArray(12)
+        prefix[0] = 0
+        prefix[1] = 1
+        prefix[2] = 1
+        prefix[3] = 1
+        val declared = frame.size + 4
+        prefix[10] = (declared ushr 8).toByte()
+        prefix[11] = declared.toByte()
+        val tailBytes = byteArrayOf(
+            (tail and 0xFF).toByte(),
+            ((tail ushr 8) and 0xFF).toByte(),
+            ((tail ushr 16) and 0xFF).toByte(),
+            ((tail ushr 24) and 0xFF).toByte(),
+        )
+        val payload = prefix + frame + tailBytes
+        val header = ByteArray(12)
+        header[0] = 0x80.toByte()
+        header[1] = 96
+        header[2] = (sequence ushr 8).toByte()
+        header[3] = sequence.toByte()
+        return header + payload
+    }
+
     /** A quarter of a second of 48 kHz stereo silence, which is a whole number of frames. */
     private fun frame(route: HiCarAudioRoute = HiCarAudioRoute.MEDIA): HiCarAudioFrame = HiCarAudioFrame(
         data = ByteArray(48_000 / 4 * 2 * 2),
