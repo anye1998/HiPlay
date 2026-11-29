@@ -11,10 +11,10 @@ Select `mobile` to build the main DiPlay app.
 | Gradle module | Purpose | Debug APK |
 | --- | --- | --- |
 | `:mobile` | The HiCar receiver app for Android head units | `mobile/build/outputs/apk/debug/mobile-debug.apk` |
-| `:automotive` | CarPlay-era Android Automotive shell, no sources left; **does not build** (see `docs/PROJECT_AUDIT.md`) | — |
 
 The `:common` (UI and app shell), `:shared` (protocol and device work) and `:hicar-auth` (native HiChain)
-modules are libraries. The applications use these libraries.
+modules are libraries. The application uses these libraries. The `:automotive` module was removed on
+2026-11-29: it was the CarPlay-era Automotive shell and had not built since CarPlay was deleted.
 
 If the installed app is **DiPlay map host**, you selected `:maphost` or its APK.
 Build `:mobile` and select `mobile-debug.apk` to install the main app.

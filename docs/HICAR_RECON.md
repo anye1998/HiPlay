@@ -14,14 +14,14 @@
 
 | 模块 | 路径 | 角色 |
 | --- | --- | --- |
-| `common` | `common/` | 应用 UI、设置页、诊断、更新模块、`AndroidManifest.xml` 中绝大多数组件声明 |
-| `shared` | `shared/` | **协议栈本体**：AirPlay / iAP2 / MFi / USB / Wi-Fi / 媒体管线 / 会话编排 |
+| `common` | `common/` | 应用 UI（连接页 / 会话页 / 设置叠加层）、诊断与日志导出、`AndroidManifest.xml` 里的组件声明 |
+| `shared` | `shared/` | **HiCar 协议栈本体**：BLE 广播与发现、HiChain、DMSDP、HiSight 视频、音频分路、有线 NCM/VPN、车机按键与车速 |
 | `mobile` | `mobile/` | 唯一带 `applicationId = com.anye1998.hiplay` 的 APK 壳；只有清单、资源、签名配置，**没有 Java/Kotlin 源文件** |
-| `automotive` | `automotive/` | Car App Library 变体（`MyCarAppService` 在 `mobile` 清单里被 `tools:node="remove"` 掉） |
-| `samples/maphost`、`samples/home` | `samples/` | 示例工程，与协议无关 |
+| `hicar-auth` | `hicar-auth/` | 原生 HiChain（C/C++ + JNI 封装） |
 | `site` | `site/` | 项目网页（GitHub Pages） |
 
-依赖方向：`mobile → common + shared`；`common → shared`。协议能力全部沉在 `shared`，UI 层只接缝调用。
+依赖方向：`mobile → common + shared`；`common → shared`；`shared → hicar-auth`。协议能力全部沉在 `shared`，
+UI 层只接缝调用。`automotive` 与 `samples/` 已于 2026-11-29 删除（CarPlay 遗留）。
 
 ---
 

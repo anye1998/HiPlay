@@ -8,8 +8,8 @@
 
 - **能发版的部分是健康的**：`shared` + `common` 单测 314 项全绿（297 + 17），`:mobile:lintDebug` 只有
   1 条 unused-resource，`0.2.30` 可构建可签名。
-- **有一个模块已经坏了**：`:automotive` 连资源都链不上（缺 `string/app_name`、`xml/locales_config`），
-  而它一行源码都没有，CI 也从不构建它 —— 是删 CarPlay 时留下的空壳。
+- ~~有一个模块已经坏了~~ **已处理**：`:automotive` 连资源都链不上（缺 `string/app_name`、`xml/locales_config`），
+  而它一行源码都没有，CI 也从不构建它 —— 是删 CarPlay 时留下的空壳，已连同模块声明、Car App 依赖一起删除。
 - **界面的最大问题不是样式，是文案与结构**：224 处中文直接写死在 Kotlin 里，`strings.xml` 只有 2 条；
   `HiCarHostActivity` 2,326 行把两个页面、设置分区、诊断、会话编排混在一个文件里。做界面之前先解决这两条，
   否则每改一次界面都会多出一处"说法和实现对不上"——本次就已经抓到一处：设置页仍写「这条链路还没有在实车上
@@ -23,9 +23,9 @@
 | `:shared:testDebugUnitTest` | 297 项通过（39 个测试类） |
 | `:common:testDebugUnitTest` | 17 项通过（审计、导出、FileProvider 路径、日志报告） |
 | `:hicar-auth:testDebugUnitTest` | 0 项（只有原生 HiChain，靠实车握手验证） |
-| `:mobile:lintDebug` | 通过；唯一问题 `UnusedResources: R.bool.config_advanced_audio_channel_mapping` |
+| `:mobile:lintDebug` | 通过，**0 条**（清理后；清理前唯一一条是 `config_advanced_audio_channel_mapping`） |
 | `:mobile:assembleDebug` + zipalign/apksigner | 通过，`0.2.30 (49)`，SHA-1 `fc212363…58c` 未变 |
-| `:automotive:*` | **失败**：`AAPT: resource string/app_name not found`、`xml/locales_config not found` |
+| `:automotive:*` | 已删除（2026-11-29）；删除前构建失败于 `string/app_name` / `xml/locales_config` |
 
 `automotive` 的现状：`automotive/src/main` 只有 `AndroidManifest.xml`、`res/values/config.xml`、
 `keepRules/rules.keep`，没有一行 Kotlin/Java；`versionCode 1201` 还是 CarPlay 时代的号。它引用的
@@ -57,18 +57,19 @@ CarPlay 的资源里，随 `007c518` 一起删掉了。
 
 ### P0 必修
 
-1. **`:automotive` 模块不可构建**（见上）。建议：**删除该模块**（无源码、CI 不构建、CarPlay 时代遗留），
-   或在 `settings.gradle.kts` 移除 `include(":automotive")` 的同时删目录。保留它只会让"整仓能构建"这句话不成立。
+1. ~~**`:automotive` 模块不可构建**~~ **已完成（2026-11-29）**：删除模块目录、`include(":automotive")`、
+   `libs.androidx.app`（CarPlay 的 Car App 库，无任何源码引用）与版本目录里的三个 car-app 条目。
+   顺带发现：`androidx.annotation` 一直是从这个库里传递来的，删除后改为显式声明
+   （`libs.androidx.annotation`，1.9.1）。APK 从 26.48 MB 降到 26.03 MB，`car/app` 条目 0 个。
 2. **界面文案与事实不符**：`HiCarHostActivity:838` 原文「这条链路还没有在实车上跑过」。**已改为**
    「2026-11-29 已在车上跑通（画面、触摸、声音都走这条线）」。这类问题的根因是文案散落在代码里（见 P1-5）。
 
 ### P1 做界面之前应处理
 
-3. **三个零引用类**（全仓库只有定义、没有使用）：
-   - `hud/BydVehicleCapabilityProbe.kt`（150 行，CarPlay 的车辆能力探针）
-   - `BluetoothDiagnosticSnapshot.kt`
-   - `network/WirelessStartupPolicy.kt`
-   建议删除；它们和前一条 `WifiScanPause` 一样，是"代码还在、调用点没了"的遗留。
+3. ~~**三个零引用类**~~ **已完成（2026-11-29）**：删除 `hud/BydVehicleCapabilityProbe.kt`、
+   `BluetoothDiagnosticSnapshot.kt`。`network/WirelessStartupPolicy.kt` 里的 `WirelessStartupFailure` /
+   `WirelessStartupException` 其实被 `P2pStartupRecovery` 用着（引用扫描只看类名，看不见文件内的类型），
+   所以只删了没人用的 `object WirelessStartupPolicy`（六个常量全为 0 引用）。
 4. **两个巨型文件**：`HiCarController` 2,322 行（协议 + 网络 + 会话 + 策略）、`HiCarHostActivity` 2,326 行
    （连接页 + 会话页 + 设置分区 + 诊断 + 会话编排）。界面重做时 Activity 必须拆，否则每加一个控件都在
    2,000 行文件里改。
@@ -122,3 +123,6 @@ CarPlay 的资源里，随 `007c518` 一起删掉了。
 
 - `HiCarHostActivity:838` 有线链路文案改为「已在车上跑通」。
 - `docs/HICAR_WIRED.md` 加「现行结论（2026-11-29 19:52）」，说明上文"未验证"是历史记录。
+- 删除 `:automotive` 模块、三个零引用类（保留被用到的异常类型）、Car App 依赖与未使用资源；
+  同步 `README.md`、`docs/HICAR_RECON.md`（模块表原本还写着 AirPlay/iAP2/`samples`）、`docs/BUILD.md`、
+  `docs/HOTSPOT_JOIN_VALIDATION.md` 的过时命令。清理后：单测 314 项全绿、lint 0 条、APK 可构建。

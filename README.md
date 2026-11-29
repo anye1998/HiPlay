@@ -141,7 +141,9 @@ release 构建只有旧的 CarPlay 身份需要 `DIPLAY_AUTH_ASSETS_DIR`，这�
 变量时 `assembleRelease` 产出的是未签名包，**装不上**，这是刻意的：用一个临时密钥签 release
 只会让配对密钥在下次构建后失效。
 
-`automotive` 与地图示例是 CarPlay 时期的遗留，不属于接收端。
+`automotive` 模块与地图示例已于 2026-11-29 删除：它们是 CarPlay 时期的遗留，不属于接收端，
+而且 `automotive` 最后一次能构建是在删 CarPlay 之前。现在仓库只有 `mobile`（APK）、`common`（界面与外壳）、
+`shared`（协议与设备）和 `hicar-auth`（原生 HiChain）四个模块。
 
 ## 文档
 
