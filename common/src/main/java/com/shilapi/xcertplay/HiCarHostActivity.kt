@@ -835,7 +835,7 @@ class HiCarHostActivity : ComponentActivity() {
             SettingSwitch(
                 title = "数据线优先（有线连接）",
                 detail = "由本应用自己驱动 USB 网卡，不需要车机内核支持 NCM。插上线就断开无线改走数据线，" +
-                    "拔线后自动回到无线。这条链路还没有在实车上跑过。",
+                    "拔线后自动回到无线。2026-11-29 已在车上跑通（画面、触摸、声音都走这条线）。",
                 checked = wiredEnabled,
                 onChange = ::applyWiredSetting,
             )
