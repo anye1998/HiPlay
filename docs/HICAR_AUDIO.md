@@ -302,3 +302,29 @@ range; using the SSRC` 就是我自己写下的错误证据。
 
 **下一次日志该看到**：`frames by stream: 1008=…, 1000=…`（两路分开计），且
 `navigation lane started … 声道 14` 与 `media lane started … 声道 3` 并存。
+
+## 2026-11-29 19:52 的实测：车上确认分开（0.2.29 / 48）
+
+车主确认「导航与音乐分开出声」。日志（`hicar-log-20261129-195255.txt`）里能对上的证据，按时间顺序：
+
+| 行 | 内容 | 说明 |
+|---|---|---|
+| 3 | `app: com.anye1998.hiplay 0.2.29-debug (48)` | 版本号第一次能和代码对上 |
+| 187 | `phone audio focus: type 2; wants focus; usage 13 (voice)` | 模块 4 的老式焦点消息按用途解析出来了（原来是 `ignored`） |
+| 195 | `payload is AAC — an ADTS frame behind the 12-byte prefix, in front of the 512 lane tail` | 第一条流是路号 512，走 media（路号不在 0～63，按媒体处理） |
+| 199 | `media lane started, AAC 48000 Hz, 2 channel(s), 自动` | 音乐在自动（按用途），不是被钉在导航声道 |
+| 208–209 | `the music lane moves to 声道 14` + `media lane moved to 声道 14` | 播报先到（`module 1 type 503`），分流消息还没到，走了混合时的兜底 |
+| 211–212 | `phone audio focus: type 14, split; wants focus; usage 12 (navigation)` + `the phone splits its audio …` | 分流证据到手，状态机进入分流 |
+| 214 | `media lane moved to 自动` | 音乐退回自动，不再占导航声道 |
+| 215 | `navigation lane started, AAC 48000 Hz, 2 channel(s), 声道 14` | 导航有了自己的音轨和自己的声道 |
+| 254–255 | `800 PCM block(s) on media` / `800 PCM block(s) on navigation` | 两条 lane 同时出声，各自在写 |
+| 237 | `3 stream(s) [1000,1008,1512]` | 手机真的在推三路（导航 1000、音乐 1008、语音/提示 1512），0 lost 0 duplicate |
+
+### 留下的一个小动作（不影响分开，只是会「跳一下」）
+
+第一次播报时，`module 1 type 503` 比 `module 4 type 14` 早到几十毫秒，于是音乐先被兜底规则搬到 声道 14，
+紧接着分流证据到达又搬回 自动（208→214）。`splitting` 是会话内锁存的，所以**一次会话只会发生一次**，
+之后每次播报都直接在各自的 lane 上。这条兜底规则本身不能删：不分流的手机要靠它才能让播报跟上导航音量。
+真要去掉这次跳动，只能给「搬音乐」加一个几百毫秒的宽限期、期间收到分流证据就取消——代价是不分流的手机上
+播报的第一个字仍留在媒体声道。在拿到「不分流手机」的实测样本之前不动它。
+

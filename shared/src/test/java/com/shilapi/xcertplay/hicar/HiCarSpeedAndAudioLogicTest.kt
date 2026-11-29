@@ -27,6 +27,16 @@ class HiCarAudioBusTest {
     }
 
     @Test
+    fun `a lane the phone numbers 512 is media, as the 1952 log shows`() {
+        // The 2026-11-29 19:52 session opened with a tail of 512 and an SSRC of 0x…5E8: lane 1512,
+        // which is not one of the documented buses. It is music by the last rule (anything unknown
+        // is media), and it must not be mistaken for the split lane.
+        assertEquals(1512L, HiCarAudioBus.laneOf(0x5E8L, 512L))
+        assertEquals(-1, HiCarAudioBus.busOfLane(1512L))
+        assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(0, HiCarAudioBus.busOfLane(1512L)))
+    }
+
+    @Test
     fun `usage picks the route and the bus breaks ties`() {
         assertEquals(HiCarAudioRoute.MEDIA, HiCarAudioRoute.of(1, 8))
         assertEquals(HiCarAudioRoute.NAVIGATION, HiCarAudioRoute.of(12, 8))

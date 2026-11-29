@@ -1,5 +1,14 @@
 # Unreleased — HiCar only
 
+- **0.2.29 (48) verified on the car: guidance and music are separate again.** The 19:52 log shows
+  `media lane started … 自动` and `navigation lane started … 声道 14`, then both lanes writing at once
+  (`800 PCM block(s) on media` beside `800 PCM block(s) on navigation`) with `0 lost, 0 duplicate`
+  over three streams (1000 guidance, 1008 music, 1512 prompts). The phone's split-focus message is
+  parsed rather than ignored (`phone audio focus: type 14, split; wants focus; usage 12`). One
+  cosmetic leftover: the first prompt of a session still moves the music to the navigation channel
+  for a few dozen milliseconds before the split message arrives and moves it back
+  (`docs/HICAR_AUDIO.md`, 19:52 section) — the fallback that does it is what a non-splitting phone
+  needs, so it stays until there is a sample of one.
 - **Build 0.2.29 (48) is the first build that carries the lane split.** 0.2.28 was cut seven minutes
   after the 19:14 log, so that log describes 0.2.27 (46) — the build without `HiCarAudioRouter`.
   Nothing was re-tested to reach that conclusion: the log's own header says `0.2.27-debug (46)`, and
