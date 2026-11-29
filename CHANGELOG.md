@@ -1,5 +1,13 @@
 # Unreleased — HiCar only
 
+- **The log has two levels, and the quiet one is the default.** `记录详细日志` lives in 设置 › 诊断 and
+  starts off: per-message lines (touch rejections, every DMSDP/control frame, clock syncs, and any
+  line repeated straight after itself) never reach logcat, the two in-memory lists, or the Compose
+  snapshot. Handshakes, lane events, state changes and errors are kept at both levels — those are
+  what a report is read for. `HiCarLogPolicy` holds the rule as pure Kotlin so it can be tested.
+- **A session no longer repaints its whole page for a log line nobody can see.** `SessionUiState`
+  used to carry the log list whether or not the panel was open, which put every appended line on the
+  composition path of the session screen. It is now read only while the panel is showing.
 - **The three pages moved out of the activity.** `HiCarHostActivity.kt` was 2,307 lines and every
   page was a private `@Composable` method on it, so a page could read `status`, write `settingsOpen`
   and call `startReceiver`. The screens now live in `ui/` and take a state snapshot plus a bundle of

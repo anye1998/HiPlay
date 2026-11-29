@@ -70,6 +70,8 @@
     <string name="adb_help">随速增益的「车辆总线」来源要读车机自己的 autoservice，只有 adb shell 能访问。这个按钮把本应用生成的 RSA 公钥交给车机 adbd：已经信任时立即显示已授权；没信任时车机会弹一次「允许 USB 调试吗」，点允许后公钥写进车机，重启应用和升级应用都不会丢（卸载会清掉本应用私钥，需要重新授权）。无线 adb 常开时不需要插数据线；有些车机 adbd 不校验密钥（ro.adb.secure=0），会直接通过，不弹窗。</string>
 
     <!-- Diagnostics -->
+    <string name="diag_detailed_log_title">记录详细日志</string>
+    <string name="diag_detailed_log_detail">关闭时只记状态变化、握手和错误（默认），每条协议消息都不再记录：日志更小、写入更少。排查问题时先打开它，再复现一次。</string>
     <string name="action_crypto_test">加密自检</string>
     <string name="action_device_audit">设备体检</string>
     <string name="action_root_probe">root 探针</string>

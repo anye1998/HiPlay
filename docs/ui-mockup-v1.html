@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiCar 接收端 · 视觉方案 v1</title>
+<style>
+  :root{
+    --ink:#e8edf2; --ink-2:#9aa6b2; --page:#08090b; --panel:#111418; --line:#232a31;
+    --accent:#8fb8ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--page);color:var(--ink);
+    font-family:-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{padding:40px 32px 80px}
+  .wrap{max-width:1180px;margin:0 auto}
+
+  h1{font-size:26px;line-height:34px;margin:0 0 6px;font-weight:650;letter-spacing:.2px}
+  .sub{color:var(--ink-2);font-size:15px;line-height:24px;margin:0 0 28px;max-width:760px}
+
+  .tabs{display:flex;gap:8px;margin:0 0 22px}
+  .tab{appearance:none;border:1px solid var(--line);background:#0e1114;color:var(--ink-2);
+    height:40px;padding:0 20px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}
+  .tab[aria-selected="true"]{background:#1b2530;color:#fff;border-color:#33465c}
+
+  .g{display:none}
+  .g.on{display:block}
+
+  .shot{margin:0 0 34px}
+  .shot h2{font-size:15px;font-weight:600;margin:0 0 4px;letter-spacing:.3px}
+  .shot p{margin:0 0 12px;color:var(--ink-2);font-size:13px;line-height:20px}
+
+  /* the frame keeps the real 1066x523 dp aspect; the screen inside is scaled to fit */
+  .frame{position:relative;width:100%;border-radius:14px;overflow:hidden;
+    border:1px solid var(--line);background:#000}
+  .screen{position:absolute;top:0;left:0;width:1066px;height:523px;transform-origin:top left;
+    overflow:hidden;font-size:16px;line-height:24px}
+
+  /* ---- theme tokens ---- */
+  .screen[data-theme="dark"]{
+    --bg:#0a0c0e; --surface:#14181b; --surface2:#1c2126; --border:#2a3036;
+    --text:#ecf0f3; --text2:#9aa3ac;
+    --primary:#1b3a63; --on-primary:#d6e6ff; --primary-line:#5a86c4; --weak:#16273f;
+    --ok:#5fd39b; --warn:#f5c06b; --danger:#ff8a80;
+    --video:#151a20;
+  }
+  .screen[data-theme="light"]{
+    --bg:#f4f6f8; --surface:#ffffff; --surface2:#eef1f5; --border:#dce1e7;
+    --text:#14171a; --text2:#5b636b;
+    --primary:#1d63d2; --on-primary:#ffffff; --primary-line:#1d63d2; --weak:#e7eefb;
+    --ok:#14794a; --warn:#9a6100; --danger:#b3261e;
+    --video:#e6eaef;
+  }
+
+  .screen{background:var(--bg);color:var(--text)}
+
+  /* ---- atoms ---- */
+  .lbl{font-size:13px;line-height:18px;letter-spacing:.04em;color:var(--text2);font-weight:600}
+  .muted{color:var(--text2)}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,"DejaVu Sans Mono",monospace}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .chip{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:999px;
+    background:var(--surface2);font-size:14px;color:var(--text)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:56px;padding:0 24px;
+    border-radius:12px;font-size:17px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+  .btn-primary{background:var(--primary);color:var(--on-primary)}
+  .btn-outline{border-color:var(--border);color:var(--text);background:transparent}
+  .btn-sm{height:44px;font-size:15px;padding:0 16px;border-radius:10px}
+  .ghost{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 10px;border-radius:10px;
+    color:var(--primary-line);font-size:15px;font-weight:600}
+  .iconbtn{width:44px;height:44px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;
+    color:var(--text);background:var(--surface2)}
+  .rule{height:1px;background:var(--border)}
+
+  /* ---- setup ---- */
+  .setup{display:grid;grid-template-columns:400px 1fr;gap:24px;padding:24px 28px;height:523px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;height:56px}
+  .brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:650;letter-spacing:.2px}
+  .mark{width:26px;height:26px;border-radius:8px;background:var(--primary);color:var(--on-primary);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+  .code{font-size:64px;line-height:72px;letter-spacing:.10em;font-weight:600;margin:2px 0 0}
+  .help{font-size:14px;line-height:21px;color:var(--text2)}
+  .note{font-size:14px;line-height:21px;color:var(--text2)}
+
+  /* ---- session ---- */
+  .session{position:relative;height:523px;background:var(--video)}
+  .phone{position:absolute;inset:0;opacity:.92}
+  .pill{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;
+    background:rgba(0,0,0,.62);color:#fff;font-size:13px;letter-spacing:.02em}
+  .bar-controls{display:flex;align-items:center;gap:2px;height:44px;padding:0 4px;border-radius:12px;
+    background:rgba(0,0,0,.62)}
+  .ctl{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;
+    color:#fff;font-size:13px;font-weight:600}
+  .ctl.on{background:rgba(255,255,255,.14)}
+
+  /* ---- settings ---- */
+  .settings{display:grid;grid-template-columns:248px 1fr;height:523px}
+  .rail{border-right:1px solid var(--border);padding:20px 12px;background:var(--surface)}
+  .rail .h{font-size:20px;font-weight:650;padding:4px 12px 16px}
+  .item{display:flex;align-items:center;height:44px;padding:0 12px;border-radius:10px;font-size:15px;
+    color:var(--text2);gap:10px}
+  .item.on{background:var(--weak);color:var(--primary-line);font-weight:650}
+  .pane{padding:22px 26px;overflow:hidden}
+  .row{display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:60px}
+  .row+.row{border-top:1px solid var(--border)}
+  .row .t{font-size:16px}
+  .row .d{font-size:13px;line-height:18px;color:var(--text2);margin-top:2px}
+  .radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--border);flex:none}
+  .radio.on{border-color:var(--primary-line);background:
+    radial-gradient(circle at 50% 50%, var(--primary-line) 0 5px, transparent 6px)}
+  .seg{display:flex;background:var(--surface2);border-radius:10px;padding:3px;gap:2px}
+  .seg div{height:36px;padding:0 14px;display:flex;align-items:center;border-radius:8px;font-size:14px;
+    color:var(--text2)}
+  .seg div.on{background:var(--surface);color:var(--text);font-weight:650;border:1px solid var(--border)}
+  .switch{width:44px;height:26px;border-radius:999px;background:var(--primary-line);flex:none;position:relative}
+  .switch::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;
+    background:#fff}
+  .switch.off{background:var(--border)}
+  .switch.off::after{right:auto;left:3px;background:var(--text2)}
+
+  /* ---- tokens ---- */
+  .panel{border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:0 0 24px;background:var(--panel)}
+  .panel h3{margin:0 0 14px;font-size:15px;font-weight:650;letter-spacing:.3px}
+  .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+  .sw div{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12px}
+  .sw i{display:block;height:52px}
+  .sw span{display:block;padding:8px 10px;color:var(--ink-2);font-family:ui-monospace,Consolas,monospace}
+  .sw b{display:block;padding:8px 10px 0;font-weight:600;font-size:13px;color:var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--ink-2);font-weight:600}
+  ul{margin:0;padding-left:18px;font-size:14px;line-height:24px;color:var(--ink-2)}
+  ul b{color:var(--ink)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  @media (max-width:820px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>HiCar 接收端 · 视觉方案 v1</h1>
+  <p class="sub">
+    画布按本车真实可用区：<b>1066 × 523 dp</b>（12.8 英寸 1080P，表观 288 dpi，画面 1920×942）。
+    宽高比 2.04:1 —— 这是一块<b>又宽又矮</b>的屏，本方案的所有取舍都从这点出发。
+    浅色与深色各一套，全部实心色块、1 px 边框、无阴影、无模糊、无渐变。
+  </p>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-t="dark" aria-selected="true">深色（跟随系统 · 夜间）</button>
+    <button class="tab" role="tab" data-t="light" aria-selected="false">浅色（跟随系统 · 白天）</button>
+  </div>
+
+  <!-- ============ DARK ============ -->
+  <div class="g on" id="g-dark">
+    <div class="shot">
+      <h2>① 连接页 · 空闲 / 广播中</h2>
+      <p>连接码是这一页唯一的主角。二维码、日志挪到右栏，左栏只留「看码 → 按按钮」。</p>
+      <div class="frame"><div class="screen" data-theme="dark">
+        <div class="setup">
+          <div style="display:flex;flex-direction:column;height:100%">
+            <div class="topbar">
+              <div class="brand"><span class="mark">H</span>HiCar 接收端</div>
+            </div>
+            <div style="margin-top:6px" class="lbl">连 接 码</div>
+            <div class="code mono">739 204</div>
+            <div class="chip" style="margin-top:14px">
+              <span class="dot" style="background:var(--ok)"></span>正在发出 0xFDEE 广播
+            </div>
+            <div style="margin-top:22px">
+              <div class="btn btn-primary" style="width:100%">停止无线</div>
+            </div>
+            <div class="help" style="margin-top:auto">
+              插上数据线会自动启动接收端并优先走有线；<br>不插线时点「开始」走无线。
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="card" style="padding:16px;display:flex;gap:18px;align-items:center">
+              <div style="width:150px;height:150px;border-radius:8px;background:#fff;flex:none;
+                          display:flex;align-items:center;justify-content:center">
+                <svg width="118" height="118" viewBox="0 0 118 118" fill="#000">
+                  <rect x="0" y="0" width="34" height="34"/><rect x="84" y="0" width="34" height="34"/>
+                  <rect x="0" y="84" width="34" height="34"/>
+                  <rect x="44" y="6" width="8" height="8"/><rect x="60" y="6" width="8" height="8"/>
+                  <rect x="44" y="22" width="8" height="8"/><rect x="6" y="44" width="8" height="8"/>
+                  <rect x="22" y="44" width="8" height="8"/><rect x="44" y="44" width="8" height="8"/>
+                  <rect x="60" y="52" width="8" height="8"/><rect x="76" y="44" width="8" height="8"/>
+                  <rect x="92" y="44" width="8" height="8"/><rect x="104" y="60" width="8" height="8"/>
+                  <rect x="44" y="68" width="8" height="8"/><rect x="60" y="84" width="8" height="8"/>
+                  <rect x="76" y="68" width="8" height="8"/><rect x="92" y="92" width="8" height="8"/>
+                  <rect x="60" y="104" width="8" height="8"/><rect x="104" y="104" width="8" height="8"/>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size:16px;font-weight:600">手机扫码直连</div>
+                <div class="help" style="margin-top:6px">扫码会带上车型、蓝牙地址和这 6 位连接码，不用手输。</div>
+              </div>
+            </div>
+            <div class="card" style="padding:0;overflow:hidden;flex:1;display:flex;flex-direction:column">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px">
+                <div class="lbl">最 近 日 志</div>
+                <div class="ghost" style="height:32px">展开</div>
+              </div>
+              <div class="mono" style="font-size:13px;line-height:21px;color:var(--text2);
+                   padding:0 16px 14px">
+                HiCar access point from Wi-Fi Direct at 5220 MHz<br>
+                network capability accepted: 5220 MHz<br>
+                <span style="color:var(--ok)">station accepted; credentials sent</span><br>
+                0xFDEE advertisement on air, waiting for the phone<br>
+                key store: 1 identity, handshake ready
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="shot">
+      <h2>② 会话页 · 投屏中</h2>
+      <p>手机画面正好铺满整块屏（2.0378 vs 2.0382），所以浮层要薄：状态一枚胶囊，控制条一条 44 dp，全部 62% 黑底。</p>
+      <div class="frame"><div class="screen" data-theme="dark">
+        <div class="session">
+          <svg class="phone" viewBox="0 0 1066 523" preserveAspectRatio="none">
+            <rect width="1066" height="523" fill="#20272e"/>
+            <rect x="0" y="0" width="1066" height="58" fill="#171c22"/>
+            <rect x="24" y="20" width="120" height="14" rx="7" fill="#3a444e"/>
+            <rect x="940" y="20" width="26" height="14" rx="4" fill="#3a444e"/>
+            <rect x="980" y="20" width="62" height="14" rx="4" fill="#3a444e"/>
+            <path d="M0 380 L210 300 L360 350 L520 250 L700 320 L880 240 L1066 300 L1066 523 L0 523 Z" fill="#2b333c"/>
+            <path d="M0 300 L240 260 L420 300 L640 210 L900 270 L1066 230" stroke="#3f5b7a" stroke-width="10" fill="none"/>
+            <circle cx="520" cy="262" r="12" fill="#5b8fd6"/><circle cx="520" cy="262" r="24" fill="#5b8fd6" opacity=".25"/>
+            <rect x="0" y="418" width="1066" height="105" fill="#151a20"/>
+            <rect x="28" y="440" width="64" height="64" rx="10" fill="#2e3742"/>
+            <rect x="108" y="448" width="220" height="14" rx="7" fill="#46525f"/>
+            <rect x="108" y="474" width="150" height="12" rx="6" fill="#333c46"/>
+            <rect x="860" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+            <rect x="912" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+            <rect x="964" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+          </svg>
+          <div class="pill" style="position:absolute;left:16px;top:14px">
+            <span class="dot" style="background:var(--ok)"></span>画面通道已连接 · 1920×942 · 60 帧
+          </div>
+          <div style="position:absolute;right:16px;top:12px;display:flex;gap:8px">
+            <div class="iconbtn" style="background:rgba(0,0,0,.62);color:#fff">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+              </svg>
+            </div>
+            <div class="iconbtn" style="background:rgba(0,0,0,.62);color:#ff8a80">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </div>
+          </div>
+          <div class="bar-controls" style="position:absolute;left:16px;bottom:14px">
+            <div class="ctl">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>返回
+            </div>
+            <div class="ctl">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>主页
+            </div>
+            <div class="ctl on">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>麦克风
+            </div>
+            <div class="ctl">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>日志
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="shot">
+      <h2>③ 设置页 · 左栏分区，右栏内容</h2>
+      <p>七段设置如果还是一条长滚动，在这块 523 dp 高的屏上要滑三四屏。改成左栏七个分区，右栏只放当前分区。</p>
+      <div class="frame"><div class="screen" data-theme="dark">
+        <div class="settings">
+          <div class="rail">
+            <div class="h">设置</div>
+            <div class="item on">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>显示
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>画面质量
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V9l10-5v16L4 15zM14 8h4a3 3 0 0 1 0 6h-4"/></svg>声音
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>按键
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 12h8M12 8v8"/><circle cx="12" cy="12" r="9"/></svg>连接
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18h16M7 15V9M12 15V5M17 15v-4"/></svg>诊断
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/></svg>关于
+            </div>
+            <div class="rule" style="margin:12px 12px"></div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 6l-6 6 6 6"/></svg>关闭
+            </div>
+          </div>
+          <div class="pane">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="font-size:20px;font-weight:650">显示</div>
+              <div class="ghost">重新应用</div>
+            </div>
+            <div style="margin-top:12px" class="card">
+              <div class="row">
+                <div style="flex:1"><div class="t">全屏显示</div><div class="d">隐藏状态栏和底部导航栏，画面占满整块屏幕</div></div>
+                <div class="radio on"></div>
+              </div>
+              <div class="row">
+                <div style="flex:1"><div class="t">显示状态栏</div><div class="d">保留顶部状态栏，底部导航栏隐藏</div></div>
+                <div class="radio"></div>
+              </div>
+              <div class="row">
+                <div style="flex:1"><div class="t">显示状态栏和底部导航栏</div><div class="d">两条系统栏都保留，画面区域相应缩小</div></div>
+                <div class="radio"></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 10px">
+              <div><div class="t" style="font-size:16px">界面大小</div>
+                <div class="d muted" style="font-size:13px">相对车机自带菜单；下次连接生效</div></div>
+              <div class="seg">
+                <div>更小</div><div>较小</div><div class="on">标准</div><div>较大</div>
+              </div>
+            </div>
+            <div class="card" style="padding:12px 16px;display:flex;align-items:center;gap:10px">
+              <span class="dot" style="background:var(--ok)"></span>
+              <div class="mono" style="font-size:12.5px;color:var(--text2)">
+                288 dpi · 1066 × 523 dp · 放大 100%
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- ============ LIGHT ============ -->
+  <div class="g" id="g-light">
+    <div class="shot">
+      <h2>① 连接页 · 空闲 / 广播中</h2>
+      <p>浅色不用纯白底：`#F4F6F8` 降低车内的反光，卡片仍是纯白，靠 1 px 边框分层。</p>
+      <div class="frame"><div class="screen" data-theme="light">
+        <div class="setup">
+          <div style="display:flex;flex-direction:column;height:100%">
+            <div class="topbar">
+              <div class="brand"><span class="mark">H</span>HiCar 接收端</div>
+            </div>
+            <div style="margin-top:6px" class="lbl">连 接 码</div>
+            <div class="code mono">739 204</div>
+            <div class="chip" style="margin-top:14px;background:var(--weak);color:var(--primary)">
+              <span class="dot" style="background:var(--ok)"></span>正在发出 0xFDEE 广播
+            </div>
+            <div style="margin-top:22px">
+              <div class="btn btn-primary" style="width:100%">停止无线</div>
+            </div>
+            <div class="help" style="margin-top:auto">
+              插上数据线会自动启动接收端并优先走有线；<br>不插线时点「开始」走无线。
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="card" style="padding:16px;display:flex;gap:18px;align-items:center">
+              <div style="width:150px;height:150px;border-radius:8px;background:#fff;border:1px solid var(--border);flex:none;
+                          display:flex;align-items:center;justify-content:center">
+                <svg width="118" height="118" viewBox="0 0 118 118" fill="#000">
+                  <rect x="0" y="0" width="34" height="34"/><rect x="84" y="0" width="34" height="34"/>
+                  <rect x="0" y="84" width="34" height="34"/>
+                  <rect x="44" y="6" width="8" height="8"/><rect x="60" y="6" width="8" height="8"/>
+                  <rect x="44" y="22" width="8" height="8"/><rect x="6" y="44" width="8" height="8"/>
+                  <rect x="22" y="44" width="8" height="8"/><rect x="44" y="44" width="8" height="8"/>
+                  <rect x="60" y="52" width="8" height="8"/><rect x="76" y="44" width="8" height="8"/>
+                  <rect x="92" y="44" width="8" height="8"/><rect x="104" y="60" width="8" height="8"/>
+                  <rect x="44" y="68" width="8" height="8"/><rect x="60" y="84" width="8" height="8"/>
+                  <rect x="76" y="68" width="8" height="8"/><rect x="92" y="92" width="8" height="8"/>
+                  <rect x="60" y="104" width="8" height="8"/><rect x="104" y="104" width="8" height="8"/>
+                </svg>
+              </div>
+              <div>
+                <div style="font-size:16px;font-weight:600">手机扫码直连</div>
+                <div class="help" style="margin-top:6px">扫码会带上车型、蓝牙地址和这 6 位连接码，不用手输。</div>
+              </div>
+            </div>
+            <div class="card" style="padding:0;overflow:hidden;flex:1;display:flex;flex-direction:column">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px">
+                <div class="lbl">最 近 日 志</div>
+                <div class="ghost" style="height:32px">展开</div>
+              </div>
+              <div class="mono" style="font-size:13px;line-height:21px;color:var(--text2);
+                   padding:0 16px 14px">
+                HiCar access point from Wi-Fi Direct at 5220 MHz<br>
+                network capability accepted: 5220 MHz<br>
+                <span style="color:var(--ok)">station accepted; credentials sent</span><br>
+                0xFDEE advertisement on air, waiting for the phone<br>
+                key store: 1 identity, handshake ready
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="shot">
+      <h2>② 会话页 · 投屏中</h2>
+      <p>会话页永远深色：这一页的背景是手机画面，浅色主题只影响浮层的对比度（这里浮层反而要更黑）。</p>
+      <div class="frame"><div class="screen" data-theme="light">
+        <div class="session" style="background:#20272e">
+          <svg class="phone" viewBox="0 0 1066 523" preserveAspectRatio="none">
+            <rect width="1066" height="523" fill="#20272e"/>
+            <rect x="0" y="0" width="1066" height="58" fill="#171c22"/>
+            <rect x="24" y="20" width="120" height="14" rx="7" fill="#3a444e"/>
+            <rect x="940" y="20" width="26" height="14" rx="4" fill="#3a444e"/>
+            <rect x="980" y="20" width="62" height="14" rx="4" fill="#3a444e"/>
+            <path d="M0 380 L210 300 L360 350 L520 250 L700 320 L880 240 L1066 300 L1066 523 L0 523 Z" fill="#2b333c"/>
+            <path d="M0 300 L240 260 L420 300 L640 210 L900 270 L1066 230" stroke="#3f5b7a" stroke-width="10" fill="none"/>
+            <circle cx="520" cy="262" r="12" fill="#5b8fd6"/><circle cx="520" cy="262" r="24" fill="#5b8fd6" opacity=".25"/>
+            <rect x="0" y="418" width="1066" height="105" fill="#151a20"/>
+            <rect x="28" y="440" width="64" height="64" rx="10" fill="#2e3742"/>
+            <rect x="108" y="448" width="220" height="14" rx="7" fill="#46525f"/>
+            <rect x="108" y="474" width="150" height="12" rx="6" fill="#333c46"/>
+            <rect x="860" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+            <rect x="912" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+            <rect x="964" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+          </svg>
+          <div class="pill" style="position:absolute;left:16px;top:14px">
+            <span class="dot" style="background:#5fd39b"></span>画面通道已连接 · 1920×942 · 60 帧
+          </div>
+          <div style="position:absolute;right:16px;top:12px;display:flex;gap:8px">
+            <div class="iconbtn" style="background:rgba(0,0,0,.62);color:#fff">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+            </div>
+            <div class="iconbtn" style="background:rgba(0,0,0,.62);color:#ff8a80">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </div>
+          </div>
+          <div class="bar-controls" style="position:absolute;left:16px;bottom:14px">
+            <div class="ctl"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>返回</div>
+            <div class="ctl"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>主页</div>
+            <div class="ctl on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>麦克风</div>
+            <div class="ctl"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>日志</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="shot">
+      <h2>③ 设置页 · 左栏分区，右栏内容</h2>
+      <p>同一套结构，浅色下选中项用 6% 主色底 + 主色文字，不用阴影也不用描边加粗。</p>
+      <div class="frame"><div class="screen" data-theme="light">
+        <div class="settings">
+          <div class="rail">
+            <div class="h">设置</div>
+            <div class="item on">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>显示
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>画面质量
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V9l10-5v16L4 15zM14 8h4a3 3 0 0 1 0 6h-4"/></svg>声音
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>按键
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 12h8M12 8v8"/><circle cx="12" cy="12" r="9"/></svg>连接
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18h16M7 15V9M12 15V5M17 15v-4"/></svg>诊断
+            </div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/></svg>关于
+            </div>
+            <div class="rule" style="margin:12px 12px"></div>
+            <div class="item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 6l-6 6 6 6"/></svg>关闭
+            </div>
+          </div>
+          <div class="pane">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="font-size:20px;font-weight:650">显示</div>
+              <div class="ghost">重新应用</div>
+            </div>
+            <div style="margin-top:12px" class="card">
+              <div class="row">
+                <div style="flex:1"><div class="t">全屏显示</div><div class="d">隐藏状态栏和底部导航栏，画面占满整块屏幕</div></div>
+                <div class="radio on"></div>
+              </div>
+              <div class="row">
+                <div style="flex:1"><div class="t">显示状态栏</div><div class="d">保留顶部状态栏，底部导航栏隐藏</div></div>
+                <div class="radio"></div>
+              </div>
+              <div class="row">
+                <div style="flex:1"><div class="t">显示状态栏和底部导航栏</div><div class="d">两条系统栏都保留，画面区域相应缩小</div></div>
+                <div class="radio"></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 10px">
+              <div><div class="t" style="font-size:16px">界面大小</div>
+                <div class="d muted" style="font-size:13px">相对车机自带菜单；下次连接生效</div></div>
+              <div class="seg">
+                <div>更小</div><div>较小</div><div class="on">标准</div><div>较大</div>
+              </div>
+            </div>
+            <div class="card" style="padding:12px 16px;display:flex;align-items:center;gap:10px">
+              <span class="dot" style="background:var(--ok)"></span>
+              <div class="mono" style="font-size:12.5px;color:var(--text2)">288 dpi · 1066 × 523 dp · 放大 100%</div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- ============ TOKENS ============ -->
+  <div class="panel">
+    <h3>色板</h3>
+    <div class="two">
+      <div>
+        <div class="lbl" style="margin-bottom:10px">深 色</div>
+        <div class="sw">
+          <div><i style="background:#0a0c0e"></i><b>底 · bg</b><span>#0A0C0E</span></div>
+          <div><i style="background:#14181b"></i><b>卡 · surface</b><span>#14181B</span></div>
+          <div><i style="background:#1c2126"></i><b>陷 · surface2</b><span>#1C2126</span></div>
+          <div><i style="background:#2a3036"></i><b>边 · border</b><span>#2A3036</span></div>
+          <div><i style="background:#ecf0f3"></i><b>字 · text</b><span>#ECF0F3</span></div>
+          <div><i style="background:#9aa3ac"></i><b>次 · text2</b><span>#9AA3AC</span></div>
+          <div><i style="background:#1b3a63"></i><b>主 · primary</b><span>#1B3A63</span></div>
+          <div><i style="background:#5fd39b"></i><b>正常</b><span>#5FD39B</span></div>
+          <div><i style="background:#f5c06b"></i><b>注意</b><span>#F5C06B</span></div>
+          <div><i style="background:#ff8a80"></i><b>危险</b><span>#FF8A80</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="lbl" style="margin-bottom:10px">浅 色</div>
+        <div class="sw">
+          <div><i style="background:#f4f6f8"></i><b>底 · bg</b><span>#F4F6F8</span></div>
+          <div><i style="background:#ffffff"></i><b>卡 · surface</b><span>#FFFFFF</span></div>
+          <div><i style="background:#eef1f5"></i><b>陷 · surface2</b><span>#EEF1F5</span></div>
+          <div><i style="background:#dce1e7"></i><b>边 · border</b><span>#DCE1E7</span></div>
+          <div><i style="background:#14171a"></i><b>字 · text</b><span>#14171A</span></div>
+          <div><i style="background:#5b636b"></i><b>次 · text2</b><span>#5B636B</span></div>
+          <div><i style="background:#1d63d2"></i><b>主 · primary</b><span>#1D63D2</span></div>
+          <div><i style="background:#14794a"></i><b>正常</b><span>#14794A</span></div>
+          <div><i style="background:#9a6100"></i><b>注意</b><span>#9A6100</span></div>
+          <div><i style="background:#b3261e"></i><b>危险</b><span>#B3261E</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h3>字号（sp，随系统字号缩放，上限 1.3×）</h3>
+      <table>
+        <tr><th>用途</th><th>字号 / 行高</th><th>字重</th></tr>
+        <tr><td>连接码</td><td>64 / 72，等宽，字距 0.10em</td><td>600</td></tr>
+        <tr><td>页标题</td><td>20 / 28</td><td>650</td></tr>
+        <tr><td>分区标题</td><td>20 / 28</td><td>650</td></tr>
+        <tr><td>行标题</td><td>16 / 24</td><td>400</td></tr>
+        <tr><td>行说明</td><td>13 / 18</td><td>400 · 次要色</td></tr>
+        <tr><td>按钮</td><td>17 / 24</td><td>600</td></tr>
+        <tr><td>日志</td><td>13 / 21，等宽</td><td>400 · 次要色</td></tr>
+      </table>
+    </div>
+    <div class="panel">
+      <h3>间距与形状</h3>
+      <table>
+        <tr><th>令牌</th><th>值</th><th>用在哪</th></tr>
+        <tr><td>screen</td><td>24 dp</td><td>页面内边距</td></tr>
+        <tr><td>block</td><td>20 dp</td><td>区块之间</td></tr>
+        <tr><td>section</td><td>16 dp</td><td>同区块内组之间</td></tr>
+        <tr><td>row</td><td>12 dp</td><td>行内元素</td></tr>
+        <tr><td>snug</td><td>8 dp</td><td>标题与说明</td></tr>
+        <tr><td>hairline</td><td>1 dp</td><td>分隔线 / 边框</td></tr>
+        <tr><td>圆角</td><td>12 / 10 / 8 dp</td><td>卡片 / 控件 / 小标签</td></tr>
+        <tr><td>点击区</td><td>≥ 44 dp</td><td>行车中最低要求</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>为什么这套东西对处理器负担小</h3>
+    <div class="two">
+      <ul>
+        <li><b>没有阴影。</b>不调 <span class="mono">shadow()</span>，改用 1 dp 边框分层 —— 阴影在车机 GPU 上是一次额外的离屏渲染。</li>
+        <li><b>没有模糊、没有半透明堆叠。</b>浮层是单一 62% 黑，不是「模糊 + 渐变 + 两层 alpha」。</li>
+        <li><b>没有渐变、没有图片背景。</b>整页只有二维码一张位图，且只在连接页、只在广播中出现。</li>
+        <li><b>不引入字体文件。</b>用系统自带思源黑 / Roboto，APK 不增加体积，也不用建字体缓存。</li>
+      </ul>
+      <ul>
+        <li><b>不做无限动画。</b>只有系统默认的按钮水波纹与页面切换，没有循环呼吸灯、没有跑马灯。</li>
+        <li><b>重绘范围小。</b>状态快照加 <span class="mono">@Immutable</span>，回调用 <span class="mono">remember</span> 固定引用，日志更新只重绘日志块，不重排整页。</li>
+        <li><b>图标是矢量 XML，不是图片。</b>6 个 24×24 路径共几 KB，任何密度都清晰，不用多套位图。</li>
+        <li><b>一个 Activity。</b>设置页仍是叠加层，解码器与 SurfaceTexture 不会被回收重建。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>屏幕适配</h3>
+    <table>
+      <tr><th>宽度（dp）</th><th>本车</th><th>布局</th></tr>
+      <tr><td>&lt; 720</td><td>—</td><td>单列：连接页自上而下；设置页单列滚动，分区可折叠</td></tr>
+      <tr><td>720 – 960</td><td>—</td><td>连接页两列（码 / 二维码）；设置页顶部横向分区条</td></tr>
+      <tr><td>≥ 960</td><td><b>1066 ✓</b></td><td>连接页两列；设置页左栏 248 dp + 右栏；会话页浮层贴角</td></tr>
+    </table>
+    <ul style="margin-top:12px">
+      <li>高度只有 523 dp：设置页<b>绝不能</b>是一条长滚动，这是左栏方案的直接原因。</li>
+      <li>字号用 sp 跟随系统缩放，但界面内钳在 1.3× 以内，避免 451 dp 高的可用区被撑破。</li>
+      <li>密度仍由 <span class="mono">HiCarScreenSpec.declaredDpi</span> 决定（288 dpi / 1066 dp），视觉只在这之上排版。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (x) { x.setAttribute('aria-selected', 'false'); });
+      b.setAttribute('aria-selected', 'true');
+      document.querySelectorAll('.g').forEach(function (g) { g.classList.remove('on'); });
+      document.getElementById('g-' + b.dataset.t).classList.add('on');
+      fit();
+    });
+  });
+  function fit() {
+    document.querySelectorAll('.frame').forEach(function (f) {
+      var s = f.querySelector('.screen');
+      var k = f.clientWidth / 1066;
+      s.style.transform = 'scale(' + k + ')';
+      f.style.height = Math.round(523 * k) + 'px';
+    });
+  }
+  window.addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>

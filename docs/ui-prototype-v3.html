@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiCar 接收端 · 可点击原型 v3</title>
+<style>
+  :root{--ink:#e8edf2;--ink-2:#9aa6b2;--page:#08090b;--line:#232a31}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--page);color:var(--ink);
+    font-family:-apple-system,"Segoe UI",Roboto,"Noto Sans CJK SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{padding:20px 26px 56px}
+  .wrap{max-width:1120px;margin:0 auto}
+
+  .chrome{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .chrome h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.3px}
+  .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .seg{display:flex;background:#12161a;border:1px solid var(--line);border-radius:10px;padding:3px}
+  .seg button{appearance:none;border:0;background:transparent;color:var(--ink-2);height:30px;padding:0 12px;
+    border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+  .seg button.on{background:#24303c;color:#fff}
+  .ghostbtn{appearance:none;border:1px solid var(--line);background:#12161a;color:var(--ink-2);height:32px;
+    padding:0 12px;border-radius:9px;font-size:12.5px;cursor:pointer;font-family:inherit}
+  .lab{font-size:11.5px;color:#6f7b87;letter-spacing:.06em;margin-right:2px}
+
+  .stage{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#000;position:relative}
+  .frame{position:relative;width:100%}
+  .screen{position:absolute;top:0;left:0;width:1066px;height:523px;transform-origin:top left;overflow:hidden;
+    font-size:16px;line-height:24px}
+  .screen[data-theme="dark"]{
+    --bg:#0a0c0e;--surface:#14181b;--surface2:#1c2126;--border:#2a3036;--text:#ecf0f3;--text2:#9aa3ac;
+    --primary:#1b3a63;--on-primary:#d6e6ff;--primary-line:#5a86c4;--weak:#16273f;
+    --ok:#5fd39b;--warn:#f5c06b;--danger:#ff8a80;--scrim:rgba(0,0,0,.62);--bar:#000}
+  .screen[data-theme="light"]{
+    --bg:#f4f6f8;--surface:#ffffff;--surface2:#eef1f5;--border:#dce1e7;--text:#14171a;--text2:#5b636b;
+    --primary:#1d63d2;--on-primary:#ffffff;--primary-line:#1d63d2;--weak:#e7eefb;
+    --ok:#14794a;--warn:#9a6100;--danger:#b3261e;--scrim:rgba(0,0,0,.7);--bar:#1b1f24}
+  .screen{background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+  .screen.clickable *{cursor:pointer}
+  .sysbar{flex:none;background:var(--bar);color:#8d97a1;display:flex;align-items:center;
+    justify-content:space-between;padding:0 14px;font-size:12px}
+  .sysbar.status{height:32px}
+  .sysbar.nav{height:52px;justify-content:center;gap:34px}
+  .sysbar.nav i{display:block;width:22px;height:22px;border:2px solid #8d97a1;border-radius:6px;opacity:.55}
+  .sysbar.nav i.tri{border:0;background:#8d97a1;opacity:.5;clip-path:polygon(50% 0,100% 100%,0 100%)}
+  .sysbar.nav i.cir{border-radius:50%}
+  .app{flex:1;min-height:0;position:relative;overflow:hidden}
+  .screen.dense .row{min-height:48px;padding:8px 16px}
+  .screen.dense .pane{padding:12px 20px}
+  .screen.dense .setup{padding:16px 24px}
+
+  .lbl{font-size:13px;line-height:18px;letter-spacing:.04em;color:var(--text2);font-weight:600}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,"DejaVu Sans Mono",monospace}
+  .muted{color:var(--text2)}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--text2)}
+  .dot.ok{background:var(--ok)}.dot.blue{background:var(--primary-line)}
+  .chip{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:999px;
+    background:var(--surface2);font-size:14px;color:var(--text);align-self:flex-start}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:56px;padding:0 24px;
+    border-radius:12px;font-size:17px;font-weight:600;border:1px solid transparent;width:100%;
+    font-family:inherit;cursor:pointer}
+  .btn-primary{background:var(--primary);color:var(--on-primary)}
+  .btn-outline{border-color:var(--border);color:var(--text);background:transparent}
+  .ghost{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:9px;
+    color:var(--primary-line);font-size:14px;font-weight:600;background:transparent;border:0;
+    font-family:inherit;cursor:pointer}
+  .iconbtn{width:44px;height:44px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;
+    color:var(--text);background:var(--surface2);border:0;cursor:pointer}
+  .rule{height:1px;background:var(--border)}
+
+  /* setup */
+  .setup{display:grid;grid-template-columns:400px 1fr;gap:24px;padding:22px 28px;height:100%}
+  .col{display:flex;flex-direction:column;height:100%;min-height:0}
+  .topbar{display:flex;align-items:center;justify-content:space-between;height:52px;flex:none}
+  .brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:650}
+  .mark{width:26px;height:26px;border-radius:8px;background:var(--primary);color:var(--on-primary);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+  .grow{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;min-height:0}
+  .code{font-size:64px;line-height:72px;letter-spacing:.10em;font-weight:600;margin:0}
+  .help{font-size:14px;line-height:21px;color:var(--text2)}
+  .kv{font-size:12.5px;line-height:20px;color:var(--text2)}
+  .qrslot{width:150px;height:150px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+    background:#fff;flex:none;border:1px solid var(--border)}
+  .qrslot.empty{background:var(--surface2);border:1px dashed var(--border);color:var(--text2)}
+  .qrslot.empty svg{opacity:.45}
+  .step{display:flex;gap:12px;align-items:flex-start}
+  .step b{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+    background:var(--weak);color:var(--primary-line);font-size:12px;flex:none;margin-top:1px}
+
+  /* session */
+  .session{position:relative;height:100%;background:#20272e}
+  .video{position:absolute;inset:0;width:100%;height:100%}
+  .pill{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;
+    background:var(--scrim);color:#fff;font-size:13px}
+  .bar{display:flex;align-items:center;gap:2px;height:44px;padding:0 4px;border-radius:12px;background:var(--scrim)}
+  .ctl{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;
+    color:#fff;font-size:13px;font-weight:600;background:transparent;border:0;font-family:inherit;cursor:pointer}
+  .ctl.on{background:rgba(255,255,255,.16)}
+  .edge{position:absolute;left:0;right:0;bottom:0;height:28px}
+  .toast{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);background:var(--scrim);color:#fff;
+    font-size:13px;height:32px;display:flex;align-items:center;padding:0 14px;border-radius:999px}
+
+  /* settings */
+  .sheet{display:grid;grid-template-columns:248px 1fr;height:100%;background:var(--bg)}
+  .rail{border-right:1px solid var(--border);padding:14px 12px;background:var(--surface);
+    display:flex;flex-direction:column;min-height:0}
+  .rail .h{font-size:20px;font-weight:650;padding:2px 12px 12px}
+  .item{display:flex;align-items:center;height:42px;padding:0 12px;border-radius:10px;font-size:15px;
+    color:var(--text2);gap:10px;background:transparent;border:0;width:100%;font-family:inherit;
+    text-align:left;cursor:pointer}
+  .item.on{background:var(--weak);color:var(--primary-line);font-weight:650}
+  .pane{padding:16px 24px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;min-height:0}
+  .pane::-webkit-scrollbar{display:none}
+  .pane-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .pane-head .t{font-size:20px;font-weight:650}
+  .row{display:flex;align-items:center;gap:14px;padding:11px 16px;min-height:58px}
+  .row+.row{border-top:1px solid var(--border)}
+  .row .t{font-size:16px}
+  .row .d{font-size:13px;line-height:18px;color:var(--text2);margin-top:2px}
+  .radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--border);flex:none}
+  .radio.on{border-color:var(--primary-line);
+    background:radial-gradient(circle at 50% 50%,var(--primary-line) 0 5px,transparent 6px)}
+  .switch{width:44px;height:26px;border-radius:999px;background:var(--primary-line);flex:none;position:relative;
+    border:0;cursor:pointer}
+  .switch::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+  .switch.off{background:var(--border)}
+  .switch.off::after{right:auto;left:3px;background:var(--text2)}
+  .chips{display:flex;gap:8px}
+  .chips button{height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--border);
+    background:transparent;color:var(--text2);font-size:13px;font-family:inherit;cursor:pointer}
+  .chips button.on{background:var(--weak);color:var(--primary-line);border-color:var(--primary-line);font-weight:650}
+  .field{border:1px solid var(--border);border-radius:10px;height:44px;display:flex;align-items:center;
+    padding:0 12px;font-size:15px;color:var(--text);background:var(--surface)}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap}
+  .btnrow button{height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--border);
+    background:transparent;color:var(--text);font-size:14.5px;font-family:inherit;cursor:pointer}
+  .logbox{font-size:12.5px;line-height:20px;color:var(--text2)}
+  .detail{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  .info{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:10px;
+    background:var(--weak);color:var(--primary-line);font-size:13px;line-height:19px}
+  .slider{width:100%;accent-color:var(--primary-line);height:22px;margin:6px 0 0}
+  .slabel{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .sval{font-size:14px;font-weight:650}
+
+  .hint{margin-top:12px;font-size:13px;line-height:22px;color:var(--ink-2)}
+  .hint b{color:var(--ink)}
+  .hint kbd{font-family:ui-monospace,Consolas,monospace;background:#161b20;border:1px solid var(--line);
+    border-radius:5px;padding:1px 6px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="chrome">
+    <h1>HiCar 接收端 · 可点击原型 v3</h1>
+    <div class="tools">
+      <span class="lab">场景</span>
+      <div class="seg" id="scenario">
+        <button data-s="idle" class="on">空闲</button>
+        <button data-s="running">广播中</button>
+        <button data-s="session">投屏中</button>
+      </div>
+      <span class="lab">窗口</span>
+      <div class="seg" id="window">
+        <button data-w="full" class="on">全屏</button>
+        <button data-w="status">状态栏</button>
+        <button data-w="both">状态栏+导航</button>
+      </div>
+      <span class="lab">主题</span>
+      <div class="seg" id="theme">
+        <button data-t="dark" class="on">深</button>
+        <button data-t="light">浅</button>
+      </div>
+      <button class="ghostbtn" id="reset">重置</button>
+    </div>
+  </div>
+
+  <div class="stage"><div class="frame"><div class="screen clickable" id="screen" data-theme="dark"></div></div></div>
+
+  <div class="hint">
+    <b>可以点：</b><kbd>开始</kbd>/<kbd>停止无线</kbd>、右上<kbd>齿轮</kbd>、设置左栏七项；
+    声音→<kbd>详细设置</kbd>进二级页；诊断→<kbd>记录详细日志</kbd>默认关；
+    投屏页浮层默认关，<b>点屏幕底部边缘</b>唤出。切换上面的「窗口」看三种系统栏下的排版。
+  </div>
+</div>
+
+<script>
+const S = {
+  theme: 'dark', window: 'full',
+  screen: 'setup', running: false, session: false,
+  settings: false, section: 'display', sub: false,
+  peek: false, overlay: false, detailedLog: false,
+  windowMode: 'fullscreen', scale: 'standard',
+  quality: 'balanced', rate: 'display', mic: false,
+  speedVolume: true, mediaKeys: true,
+  musicCh: 'auto', navCh: '14',
+  startKmh: 30, fullKmh: 110, maxGain: 9, speedSource: 'auto',
+  navGain: true, callGain: true,
+  wired: true, cableAuto: true, redial: true, restoreWifi: true,
+  log: ['adb: READY; shell id → uid=2000(shell)', 'ready: press Start to advertise the head unit']
+};
+
+const ICON = {
+  gear:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>',
+  back:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  home:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>',
+  mic:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  list:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  stop:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  close:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  qr:'<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>',
+  monitor:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>',
+  film:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>',
+  sound:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V9l10-5v16L4 15zM14 8h4a3 3 0 0 1 0 6h-4"/></svg>',
+  key:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>',
+  link:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 12h8M12 8v8"/><circle cx="12" cy="12" r="9"/></svg>',
+  diag:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18h16M7 15V9M12 15V5M17 15v-4"/></svg>',
+  about:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/></svg>'
+};
+
+const SECTIONS = [
+  ['display','显示','monitor'],['video','画面质量','film'],['audio','声音','sound'],
+  ['keys','按键','key'],['connection','连接','link'],['diagnostics','诊断','diag'],['about','关于','about']
+];
+
+/* ------------------------------------------------------------------ setup */
+function viewSetup() {
+  const chip = S.running
+    ? '<span class="dot blue"></span>正在发出 0xFDEE 广播'
+    : '<span class="dot"></span>空闲';
+  const qr = S.running
+    ? '<div class="qrslot">' + qrSvg() + '</div>'
+    : '<div class="qrslot empty">' + ICON.qr + '</div>';
+  const steps = S.running
+    ? ['手机打开「设置 → 蓝牙」，与 HiCar-0404 完成一次配对',
+       '手机弹出 HiCar 提示后点「连接」，再输入屏幕上的 6 位码',
+       '连上后这一栏会被手机画面接替，设置仍然可以打开']
+    : ['点下面的「开始」，让这辆车开始广播',
+       '手机打开「设置 → 蓝牙」，与 HiCar-0404 完成一次配对',
+       '手机弹出 HiCar 提示后点「连接」，也可直接扫左边的码'];
+  return `
+  <div class="setup">
+    <div class="col">
+      <div class="topbar">
+        <div class="brand"><span class="mark">H</span>HiCar 接收端</div>
+        <button class="iconbtn" data-act="settings" title="设置">${ICON.gear}</button>
+      </div>
+      <div class="grow">
+        <div class="lbl">连 接 码</div>
+        <h1 class="code mono">739 204</h1>
+        <div class="chip">${chip}</div>
+        ${S.running
+          ? '<div class="kv mono">热点 HiCar-0404 · 192.168.66.1 · Wi-Fi Direct 5220 MHz</div>'
+          : '<div class="kv">插上数据线会自动启动，优先走有线</div>'}
+      </div>
+      <button class="btn ${S.running ? 'btn-outline' : 'btn-primary'}" data-act="toggle-run">
+        ${S.running ? '停止无线' : '开始'}
+      </button>
+      <div class="help" style="margin-top:14px">
+        ${S.running
+          ? '这个按钮只管无线：插着数据线时，有线连接由数据线自己维持。'
+          : '首次使用：先在车机和手机的蓝牙设置里各配对一次，再点「开始」。'}
+      </div>
+    </div>
+    <div class="col" style="gap:14px">
+      <div class="card" style="padding:16px;display:flex;gap:18px;align-items:center;flex:none">
+        ${qr}
+        <div>
+          <div style="font-size:16px;font-weight:600">${S.running ? '手机扫码直连' : '开始后显示配对二维码'}</div>
+          <div class="help" style="margin-top:6px">${S.running
+            ? '扫码会带上车型、蓝牙地址和这 6 位连接码，不用手输。'
+            : '避免扫到一台没在广播的车；也让「开始」成为唯一入口。'}</div>
+        </div>
+      </div>
+      <div class="card" style="padding:16px 18px;flex:1;min-height:0;display:flex;flex-direction:column;gap:12px">
+        <div class="lbl" style="letter-spacing:.08em">连 接 步 骤</div>
+        ${steps.map((t, i) => `<div class="step"><b>${i + 1}</b><div class="help">${t}</div></div>`).join('')}
+        <div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between">
+          <div class="kv">连不上时再看日志，正常使用不用管它</div>
+          <button class="ghost" data-act="settings-diag">运行日志 ›</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ session */
+function viewSession() {
+  const show = S.overlay || S.peek;
+  return `
+  <div class="session">
+    <svg class="video" viewBox="0 0 1066 523" preserveAspectRatio="none">
+      <rect width="1066" height="523" fill="#20272e"/>
+      <rect x="0" y="0" width="1066" height="58" fill="#171c22"/>
+      <rect x="24" y="20" width="120" height="14" rx="7" fill="#3a444e"/>
+      <rect x="940" y="20" width="26" height="14" rx="4" fill="#2b333c"/>
+      <rect x="980" y="20" width="62" height="14" rx="4" fill="#2b333c"/>
+      <path d="M0 380 L210 300 L360 350 L520 250 L700 320 L880 240 L1066 300 L1066 523 L0 523 Z" fill="#2b333c"/>
+      <path d="M0 300 L240 260 L420 300 L640 210 L900 270 L1066 230" stroke="#3f5b7a" stroke-width="10" fill="none"/>
+      <circle cx="520" cy="262" r="12" fill="#5b8fd6"/><circle cx="520" cy="262" r="24" fill="#5b8fd6" opacity=".25"/>
+      <rect x="0" y="418" width="1066" height="105" fill="#151a20"/>
+      <rect x="28" y="440" width="64" height="64" rx="10" fill="#2e3742"/>
+      <rect x="108" y="448" width="220" height="14" rx="7" fill="#46525f"/>
+      <rect x="108" y="474" width="150" height="12" rx="6" fill="#333c46"/>
+      <rect x="860" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+      <rect x="912" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+      <rect x="964" y="456" width="36" height="36" rx="8" fill="#3a444e"/>
+    </svg>
+    <div class="edge" data-act="peek" title="点这里唤出浮层"></div>
+    ${show ? `
+      <div class="pill" style="position:absolute;left:16px;top:14px"><span class="dot ok"></span>画面通道已连接 · 60 帧</div>
+      <div style="position:absolute;right:16px;top:12px;display:flex;gap:8px">
+        <button class="iconbtn" style="background:var(--scrim);color:#fff" data-act="settings">${ICON.gear}</button>
+        <button class="iconbtn" style="background:var(--scrim);color:var(--danger)" data-act="stop-session">${ICON.stop}</button>
+      </div>
+      <div class="bar" style="position:absolute;left:16px;bottom:14px">
+        <button class="ctl">${ICON.back}返回</button>
+        <button class="ctl">${ICON.home}主页</button>
+        <button class="ctl ${S.mic ? 'on' : ''}" data-act="flip" data-key="mic">${ICON.mic}麦克风</button>
+        <button class="ctl">${ICON.list}日志</button>
+      </div>
+      ${S.overlay ? '' : '<div class="toast">临时唤出 · 点底部边缘收起</div>'}
+    ` : ''}
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ settings */
+function viewSettings() {
+  return `
+  <div class="sheet">
+    <div class="rail">
+      <div class="h">设置</div>
+      ${SECTIONS.map(([k, label, icon]) => `
+        <button class="item ${S.section === k && !S.sub ? 'on' : ''}" data-act="section" data-key="${k}">
+          ${ICON[icon]}${label}
+        </button>`).join('')}
+      <div class="rule" style="margin:8px 12px;margin-top:auto"></div>
+      <button class="item" data-act="close-settings">${ICON.back}关闭</button>
+    </div>
+    <div class="pane">
+      <div class="pane-head">
+        <div style="display:flex;align-items:center;gap:8px">
+          ${S.sub ? `<button class="iconbtn" style="width:34px;height:34px" data-act="back">${ICON.back}</button>` : ''}
+          <div class="t">${S.sub ? '车速音量' : SECTIONS.find(s => s[0] === S.section)[1]}</div>
+        </div>
+        <button class="iconbtn" data-act="close-settings" style="width:36px;height:36px">${ICON.close}</button>
+      </div>
+      ${S.sub ? paneAudioDetail() : paneBody()}
+    </div>
+  </div>`;
+}
+
+function paneBody() {
+  switch (S.section) {
+    case 'display': return `
+      ${segRow('windowMode', { label: '窗口模式', items: [
+        ['fullscreen', '全屏'], ['status', '状态栏'], ['both', '状态栏 + 导航栏']
+      ] }, {
+        fullscreen: '隐藏状态栏和底部导航栏，画面占满整块屏幕。',
+        status: '保留顶部状态栏，底部导航栏隐藏。',
+        both: '两条系统栏都保留，画面区域相应缩小。'
+      })}
+      <div class="card" style="margin-top:6px">
+        ${switchRow('overlay','投屏时显示状态与控制条','关闭时画面全屏无遮挡；开启后状态胶囊与控制条常显。')}
+        <div style="padding:0 16px 12px">
+          <div class="info"><b style="flex:none">?</b>
+            <div>关闭后点<b>屏幕最底部边缘</b>（28 dp）唤出浮层，再点一次收起。这一条不转发给手机。</div></div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px">
+        <div style="font-size:16px">界面大小</div>
+        <div class="chips">
+          ${['small|更小','compact|较小','standard|标准','large|较大'].map(p => {
+            const [v,l] = p.split('|');
+            return `<button class="${S.scale === v ? 'on' : ''}" data-act="pick" data-key="scale" data-val="${v}">${l}</button>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="mono kv" style="display:flex;align-items:center;gap:8px">
+        <span class="dot ok"></span>288 dpi · 1066 × 523 dp · 放大 100%
+      </div>`;
+
+    case 'video': return `
+      ${segRow('quality', { label: '清晰度', items: [
+        ['smooth', '流畅'], ['balanced', '标准'], ['sharp', '清晰']
+      ] }, {
+        smooth: '最多 720p，码率低：老车机或热点信号弱时更稳。',
+        balanced: '按屏幕能显示的最大档，最高 1080p。',
+        sharp: '同样分辨率下提高码率，文字和小图标更锐利。'
+      })}
+      ${segRow('rate', { label: '帧率', items: [
+        ['display', '跟随屏幕'], ['30', '固定 30'], ['60', '固定 60']
+      ] }, {
+        display: '60 Hz 屏幕要 60 帧，90/120 Hz 依次提高。',
+        30: '最省带宽，滚动和动画会顿一点。',
+        60: '屏幕不到 60 Hz 时也用 60 帧，画面更顺。'
+      })}
+      <div class="d" style="margin-top:10px">两项都在下次连接时生效：画质与帧率在握手时协商一次。</div>`;
+
+    case 'audio': return `
+      <div class="card">
+        ${switchRow('speedVolume','随车速调整音量','车速越高补得越多，停车时按原音量放。')}
+        <div class="row" style="border-top:1px solid var(--border)">
+          <div style="flex:1"><div class="t" style="font-size:15px">详细设置</div>
+            <div class="d">${curveSummary()}</div></div>
+          <button class="ghost" data-act="audio-detail">调整 ›</button>
+        </div>
+      </div>
+      <div style="margin:14px 0 8px;font-size:16px">音乐声道</div>
+      <div class="chips">
+        ${['auto|自动','3|声道 3','8|声道 8'].map(p => {
+          const [v,l] = p.split('|');
+          return `<button class="${S.musicCh === v ? 'on' : ''}" data-act="pick" data-key="musicCh" data-val="${v}">${l}</button>`;
+        }).join('')}
+      </div>
+      <div style="margin:14px 0 8px;font-size:16px">导航声道</div>
+      <div class="chips">
+        ${['auto|自动','14|声道 14','3|声道 3'].map(p => {
+          const [v,l] = p.split('|');
+          return `<button class="${S.navCh === v ? 'on' : ''}" data-act="pick" data-key="navCh" data-val="${v}">${l}</button>`;
+        }).join('')}
+      </div>
+      <div class="d" style="margin-top:10px">2026-11-29 实车：音乐「自动」、导航「声道 14」两条同时出声。</div>`;
+
+    case 'keys': return `
+      ${switchRow('mediaKeys','方向盘与媒体键转发给手机','关掉后整组按键还给车机自己，方向盘只控制车机音源。')}
+      <div class="d" style="margin-top:14px;line-height:21px">两个入口共用一套转发：本窗口的按键事件（接收端在前台）与媒体按键会话（切到车机自己的界面时）。</div>`;
+
+    case 'connection': return `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div>
+          <div class="lbl">广 播 机 型 码</div>
+          <div class="field mono" style="margin-top:6px">00040A04</div>
+          <button class="ghost" style="margin-top:2px;padding:0">改用本次安装自己的机型码</button>
+        </div>
+        <div>
+          <div class="lbl">本 机 蓝 牙 地 址</div>
+          <div class="field mono" style="margin-top:6px">98:BB:1E:67:87:ED</div>
+          <button class="ghost" style="margin-top:2px;padding:0">从系统读取本机蓝牙地址</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        ${switchRow('wired','数据线优先（有线连接）','插上线就断开无线改走数据线，拔线后自动回到无线。',true)}
+        ${switchRow('cableAuto','插线自动启动','插上数据线时自动打开接收端并直接走有线。',true)}
+        ${switchRow('redial','手机蓝牙连上时自动回连','只对连过一次的手机生效。',true)}
+        ${switchRow('restoreWifi','结束后恢复车机自己的 WiFi','开热点会把车机的 Wi-Fi 关掉，这里只能尝试打开。',true)}
+      </div>`;
+
+    case 'diagnostics': return `
+      <div class="card">
+        <div class="row">
+          <div style="flex:1"><div class="t" style="font-size:15px">记录详细日志</div>
+            <div class="d">关闭时只记状态变化、握手与错误（默认）。开启后连每一条协议消息都记，
+              文件更大、写入更频繁，排查完请关掉。</div></div>
+          <button class="switch ${S.detailedLog ? '' : 'off'}" data-act="flip" data-key="detailedLog"></button>
+        </div>
+      </div>
+      <div class="btnrow" style="margin-top:12px">
+        <button>加密自检</button><button>设备体检</button><button>root 探针</button>
+      </div>
+      <div class="btnrow" style="margin-top:10px"><button>导出日志</button><button>嗅探 0xFDEE</button></div>
+      <div class="rule" style="margin:14px 0"></div>
+      <div class="lbl" style="margin-bottom:6px">运 行 日 志 （${S.detailedLog ? '详 细' : '常 规'} · 最近 ${S.log.length} 行）</div>
+      <div class="logbox mono">${S.log.slice(-10).map(esc).join('<br>')}</div>`;
+
+    case 'about': return `
+      <div class="card" style="padding:14px 16px">
+        <div class="t">HiCar 接收端 0.2.32（51）</div>
+        <div class="d">把手机上的 HiCar 接到这块车机屏：无线走蓝牙广播 + 5 GHz 接入点，有线走 USB 网卡 + VPN。</div>
+      </div>
+      <div class="d" style="margin-top:14px;line-height:21px">
+        有线 <b>2026-11-29 已在车上跑通</b>（画面、触摸、声音）；无线在这台车上还没连通过 ——
+        手机的蓝牙地址会轮换，车机拿不到可拨的地址。
+      </div>
+      <div class="d" style="margin-top:12px">GPL-3.0-only · 部分实现移植自 GGBondLab/OpenHC</div>`;
+  }
+  return '';
+}
+
+function paneAudioDetail() {
+  const gainAt = (v) => {
+    if (v <= S.startKmh) return 0;
+    if (v >= S.fullKmh) return S.maxGain;
+    return S.maxGain * (v - S.startKmh) / (S.fullKmh - S.startKmh);
+  };
+  return `
+  <div class="detail">
+    <div class="card" style="padding:12px 16px">
+      <div class="slabel"><div class="t" style="font-size:15px">起点车速</div>
+        <div class="sval mono">${S.startKmh} km/h</div></div>
+      <input class="slider" type="range" min="10" max="90" step="5" value="${S.startKmh}" data-slide="startKmh">
+      <div class="slabel" style="margin-top:8px"><div class="t" style="font-size:15px">满额车速</div>
+        <div class="sval mono">${S.fullKmh} km/h</div></div>
+      <input class="slider" type="range" min="50" max="160" step="5" value="${S.fullKmh}" data-slide="fullKmh">
+      <div class="slabel" style="margin-top:8px"><div class="t" style="font-size:15px">最大增益</div>
+        <div class="sval mono">+${S.maxGain} dB</div></div>
+      <input class="slider" type="range" min="0" max="18" step="1" value="${S.maxGain}" data-slide="maxGain">
+      <div class="d" style="margin-top:6px">低于起点不补；到满额补到上限。上限 18 dB，先试 6–9 dB。</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+      <div>
+        <div style="font-size:15px;margin-bottom:8px">数据来源</div>
+        <div class="chips">
+          ${['auto|自动','vehicle|车辆总线','location|定位'].map(p => {
+            const [v,l] = p.split('|');
+            return `<button class="${S.speedSource === v ? 'on' : ''}" data-act="pick" data-key="speedSource" data-val="${v}">${l}</button>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="card">
+        ${switchRow('navGain','导航播报跟随曲线','关掉后导航保持原音量。',true)}
+        ${switchRow('callGain','通话音量跟随曲线','免提本身带补偿的可以关。',true)}
+      </div>
+      <div class="card" style="padding:10px 14px;display:flex;align-items:center;gap:10px">
+        <span class="dot ok"></span>
+        <div class="kv">现在 82 km/h → +${gainAt(82).toFixed(1)} dB（上限 +${S.maxGain} dB）</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function curveSummary() {
+  return `起点 ${S.startKmh} km/h，满额 ${S.fullKmh} km/h，上限 +${S.maxGain} dB`;
+}
+
+function segRow(key, options, notes) {
+  return `<div style="margin-bottom:6px"><div style="font-size:16px;margin-bottom:8px">${options.label}</div>
+    <div class="chips">
+      ${options.items.map(([v, l]) => `<button class="${S[key] === v ? 'on' : ''}"
+        data-act="pick" data-key="${key}" data-val="${v}">${l}</button>`).join('')}
+    </div>
+    <div class="d" style="margin-top:8px">${notes[S[key]] || ''}</div></div>`;
+}
+
+function radioRow(key, val, title, detail) {
+  return `<div class="row" data-act="pick" data-key="${key}" data-val="${val}">
+    <div style="flex:1"><div class="t">${title}</div><div class="d">${detail}</div></div>
+    <div class="radio ${S[key] === val ? 'on' : ''}"></div></div>`;
+}
+
+function switchRow(key, title, detail, inCard) {
+  const row = `<div class="row">
+    <div style="flex:1"><div class="t" style="font-size:${inCard ? '15px' : '16px'}">${title}</div>
+      <div class="d">${detail}</div></div>
+    <button class="switch ${S[key] ? '' : 'off'}" data-act="flip" data-key="${key}"></button></div>`;
+  return inCard ? row : `<div class="card">${row}</div>`;
+}
+
+function qrSvg() {
+  return `<svg width="118" height="118" viewBox="0 0 118 118" fill="#000">
+    <rect x="0" y="0" width="34" height="34"/><rect x="84" y="0" width="34" height="34"/>
+    <rect x="0" y="84" width="34" height="34"/>
+    <rect x="44" y="6" width="8" height="8"/><rect x="60" y="6" width="8" height="8"/>
+    <rect x="44" y="22" width="8" height="8"/><rect x="6" y="44" width="8" height="8"/>
+    <rect x="22" y="44" width="8" height="8"/><rect x="44" y="44" width="8" height="8"/>
+    <rect x="60" y="52" width="8" height="8"/><rect x="76" y="44" width="8" height="8"/>
+    <rect x="92" y="44" width="8" height="8"/><rect x="104" y="60" width="8" height="8"/>
+    <rect x="44" y="68" width="8" height="8"/><rect x="60" y="84" width="8" height="8"/>
+    <rect x="76" y="68" width="8" height="8"/><rect x="92" y="92" width="8" height="8"/>
+    <rect x="60" y="104" width="8" height="8"/><rect x="104" y="104" width="8" height="8"/></svg>`;
+}
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* ------------------------------------------------------------------ render */
+function render() {
+  const screen = document.getElementById('screen');
+  screen.dataset.theme = S.theme;
+  screen.classList.toggle('dense', S.window !== 'full');
+  const top = S.window === 'full' ? '' : `<div class="sysbar status"><span>21:46</span><span>5G · 32%</span></div>`;
+  const bottom = S.window === 'both' ? `<div class="sysbar nav"><i class="tri"></i><i class="cir"></i><i></i></div>` : '';
+  let body;
+  if (S.settings) body = viewSettings();
+  else if (S.screen === 'session') body = viewSession();
+  else body = viewSetup();
+  screen.innerHTML = top + `<div class="app">${body}</div>` + bottom;
+  syncChrome();
+}
+
+function syncChrome() {
+  const sc = S.screen === 'session' ? 'session' : (S.running ? 'running' : 'idle');
+  document.querySelectorAll('#scenario button').forEach(b => b.classList.toggle('on', b.dataset.s === sc));
+  document.querySelectorAll('#window button').forEach(b => b.classList.toggle('on', b.dataset.w === S.window));
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.t === S.theme));
+}
+
+/* ------------------------------------------------------------------ actions */
+document.getElementById('screen').addEventListener('click', function (e) {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'settings') { S.settings = true; S.sub = false; S.peek = false; }
+  if (act === 'settings-diag') { S.settings = true; S.section = 'diagnostics'; S.sub = false; }
+  if (act === 'close-settings') { S.settings = false; S.sub = false; }
+  if (act === 'section') { S.section = el.dataset.key; S.sub = false; }
+  if (act === 'audio-detail') { S.section = 'audio'; S.sub = true; }
+  if (act === 'back') { S.sub = false; }
+  if (act === 'toggle-run') {
+    S.running = !S.running;
+    if (S.running) seedRunning(); else S.log = S.log.concat(['wireless stopped by the driver']);
+  }
+  if (act === 'peek') S.peek = !S.peek;
+  if (act === 'flip') { S[el.dataset.key] = !S[el.dataset.key]; if (el.dataset.key === 'overlay') S.peek = false; }
+  if (act === 'pick') S[el.dataset.key] = el.dataset.val;
+  if (act === 'stop-session') {
+    S.session = false; S.screen = 'setup'; S.peek = false;
+    S.log = S.log.concat(['session ended by the driver']);
+  }
+  render();
+});
+
+document.getElementById('screen').addEventListener('input', function (e) {
+  const r = e.target.closest('[data-slide]');
+  if (!r) return;
+  S[r.dataset.slide] = Number(r.value);
+  if (S.startKmh >= S.fullKmh) S.fullKmh = S.startKmh + 10;
+  render();
+});
+
+function seedRunning() {
+  if (S.log.some(l => l.startsWith('0xFDEE'))) return;
+  S.log = S.log.concat([
+    'HiCar access point from Wi-Fi Direct at 5220 MHz',
+    'network capability accepted: 5220 MHz',
+    '0xFDEE advertisement on air, waiting for the phone'
+  ]);
+}
+
+document.getElementById('scenario').addEventListener('click', function (e) {
+  const b = e.target.closest('button'); if (!b) return;
+  S.settings = false; S.sub = false; S.peek = false;
+  const s = b.dataset.s;
+  if (s === 'idle') { S.running = false; S.session = false; S.screen = 'setup'; }
+  if (s === 'running') { S.running = true; S.session = false; S.screen = 'setup'; seedRunning(); }
+  if (s === 'session') {
+    S.running = true; S.session = true; S.screen = 'session'; seedRunning();
+    if (!S.log.some(l => l.includes('media lane started'))) {
+      S.log = S.log.concat([
+        'phone: dialling 98:BB:1E:67:87:ED',
+        'HiCar handshake: has_pin=false usb_connection=false version=3',
+        'media lane started, AAC 48000 Hz, 2 channel(s), 自动'
+      ]);
+    }
+  }
+  render();
+});
+
+document.getElementById('window').addEventListener('click', function (e) {
+  const b = e.target.closest('button'); if (!b) return;
+  S.window = b.dataset.w; render();
+});
+
+document.getElementById('theme').addEventListener('click', function (e) {
+  const b = e.target.closest('button'); if (!b) return;
+  S.theme = b.dataset.t; render();
+});
+
+document.getElementById('reset').addEventListener('click', () => location.reload());
+
+/* fit */
+function fit() {
+  const f = document.querySelector('.frame');
+  const k = f.clientWidth / 1066;
+  document.getElementById('screen').style.transform = 'scale(' + k + ')';
+  f.style.height = Math.round(523 * k) + 'px';
+}
+window.addEventListener('resize', fit);
+fit();
+
+/* deep links: ?s=running|session&t=light&w=both&open=1&sec=audio&sub=1&peek=1&overlay=1 */
+(function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('t')) S.theme = q.get('t');
+  if (q.get('w')) S.window = q.get('w');
+  const sc = q.get('s');
+  if (sc === 'running') S.running = true;
+  if (sc === 'session') { S.running = true; S.session = true; S.screen = 'session'; }
+  if (q.get('open') === '1') S.settings = true;
+  if (q.get('sec')) S.section = q.get('sec');
+  if (q.get('sub') === '1') S.sub = true;
+  if (q.get('overlay') === '1') S.overlay = true;
+  if (q.get('peek') === '1') S.peek = true;
+  if (q.get('dense') === '1') S.detailedLog = true;
+  if (S.running || S.session || S.settings) seedRunning();
+})();
+render();
+</script>
+</body>
+</html>

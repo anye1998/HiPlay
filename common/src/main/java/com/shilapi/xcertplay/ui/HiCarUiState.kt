@@ -104,6 +104,8 @@ class ConnectionActions(
 
 /** The probes and the log, which is what a driver is asked for when a connection fails. */
 data class DiagnosticsUiState(
+    /** Whether every protocol message is recorded; off by default, see `HiCarLogPolicy`. */
+    val detailedLog: Boolean = false,
     val probing: Boolean = false,
     val exporting: Boolean = false,
     /** Share is offered only once there is a file; a permanently grey button reads as broken. */
@@ -113,6 +115,7 @@ data class DiagnosticsUiState(
 )
 
 class DiagnosticsActions(
+    val onDetailedLog: (Boolean) -> Unit = {},
     val onCryptoSelfTest: () -> Unit = {},
     val onDeviceAudit: () -> Unit = {},
     val onRootProbe: () -> Unit = {},

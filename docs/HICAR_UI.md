@@ -246,3 +246,22 @@ display: offering 1920×942 at 288 dpi (panel 1920×1080 @ 240 dpi logical 1600�
 
 **硬约束没变**：设置页仍然叠在同一个 Activity 里。拆出来的是文件，不是 Activity；多开一个 Activity
 会让本页 `onPause`，`TextureView` 的 `SurfaceTexture` 随之黑掉。
+
+## 十、日志的两档（2026-11-29，0.2.33）
+
+设置 › 诊断的第一行是「记录详细日志」，**默认关闭**。
+
+| 档位 | 记什么 | 用在哪 |
+| --- | --- | --- |
+| 常规（默认） | 握手、通道、声道、状态跃迁、错误、adb 与网络结果 | 稳定期。一次会话几十行，报告里读得下来 |
+| 详细 | 另加每一条协议消息：`touch:` 拒触、`HiCar/DMSDP application frame`、`HiCar clock`，以及紧邻的重复行 | 排查期。reproduce 之前先打开 |
+
+关闭时这些行**在进入 logcat 之前就被丢掉**（`HiCarLogPolicy.keeps`），所以省下的不只是文件体积：
+每写一行都要过一次 `Log.i`、两次列表追加，以及一次 Compose 快照写入 —— 而快照写入会让读日志的那个
+页面重绘。
+
+顺带修掉一处真实的开销：`SessionUiState` 以前无论日志面板开没开都把整条 `log` 塞进状态，于是会话页
+的整页组合路径上挂着每一行新日志。现在只在面板打开时才读它。
+
+规则是纯 Kotlin，`HiCarLogPolicyTest` 覆盖两边：该留的（握手、失败）在两种档位都留，该丢的（每消息）
+只在详细档留，相邻重复行只留一条。

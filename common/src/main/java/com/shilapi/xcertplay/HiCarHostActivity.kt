@@ -253,6 +253,17 @@ class HiCarHostActivity : ComponentActivity() {
     /** Whether the driver wants the wheel handed to the phone at all. */
     private var mediaKeysEnabled by mutableStateOf(true)
 
+    /**
+     * Whether every protocol message is recorded; off by default.
+     *
+     * Read on every line, so it is a field rather than a preference lookup: at the detailed level a
+     * session can produce hundreds of lines a second, and the check must not cost a disk read.
+     */
+    private var detailedLog by mutableStateOf(false)
+
+    /** The last line written, so the same line twice in a row is not recorded twice. */
+    private var lastLogged: String? = null
+
     /** Longer than [log]: the screen keeps a readable tail, the export keeps the whole attempt. */
     private val history = ArrayList<String>()
     private var droppedFromHistory = 0
@@ -347,6 +358,7 @@ class HiCarHostActivity : ComponentActivity() {
         redialEnabled = HiCarReconnectSettings.enabled(this)
         restoreWifiEnabled = HiCarWifiSettings.restoreEnabled(this)
         speedSettings = HiCarSpeedVolumeSettings.load(this)
+        detailedLog = HiCarLogSettings.detailed(this)
         // The "HiCar 设置" launcher icon exists so the driver can change a setting without hunting
         // for the small entry on the session overlay. It is the same activity, so arriving this way
         // only means "start with the settings page open".
@@ -503,7 +515,10 @@ class HiCarHostActivity : ComponentActivity() {
                         status = statusLine(),
                         microphoneEnabled = microphoneEnabled,
                         logVisible = sessionLogVisible,
-                        log = log,
+                        // Read only while the panel is open: the log is a snapshot list, so handing
+                        // it to a page that hides it would put every appended line on the
+                        // composition path of the whole session screen.
+                        log = if (sessionLogVisible) log else emptyList(),
                         videoAspect = videoAspect,
                     ),
                     onSettings = { settingsOpen = true },
@@ -629,6 +644,7 @@ class HiCarHostActivity : ComponentActivity() {
     )
 
     private fun diagnosticsUi(): DiagnosticsUiState = DiagnosticsUiState(
+        detailedLog = detailedLog,
         probing = probing,
         exporting = exporting,
         canShare = exportUri != null,
@@ -637,6 +653,13 @@ class HiCarHostActivity : ComponentActivity() {
     )
 
     private fun diagnosticsActions(): DiagnosticsActions = DiagnosticsActions(
+        onDetailedLog = { enabled ->
+            detailedLog = enabled
+            HiCarLogSettings.save(this, enabled)
+            // The line itself is written after the switch moves, so a detailed run starts with the
+            // note that explains why the log suddenly grew.
+            appendLog("log: ${if (enabled) "detailed (every protocol message)" else "normal (state changes only)"}")
+        },
         onCryptoSelfTest = ::cryptoSelfTest,
         onDeviceAudit = ::showAudit,
         onRootProbe = ::rootProbe,
@@ -1549,6 +1572,11 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     private fun appendLog(line: String) {
+        // Dropped before it costs anything: at the normal level the per-message traffic never reaches
+        // logcat, the two lists, or the snapshot that repaints a page reading them. See
+        // `HiCarLogPolicy` for which lines those are and why.
+        if (!HiCarLogPolicy.keeps(line, detailedLog, lastLogged)) return
+        lastLogged = line
         // Mirrored into logcat: on a head unit with adb, `adb logcat -s HiCar` shows the same lines
         // live, and the export file is no longer the only way to read a failed attempt. The tag is
         // short on purpose — logcat truncates tags over 23 characters on older platforms.
@@ -1567,6 +1595,7 @@ class HiCarHostActivity : ComponentActivity() {
 
     private fun clearLog() {
         log.clear()
+        lastLogged = null
         // An explicit clear is a request for a clean export as well; the pairing reset below only
         // clears the screen, because the earlier lines still explain the new code.
         history.clear()

@@ -22,6 +22,14 @@ import com.shilapi.xcertplay.host.R
 @Composable
 fun DiagnosticsSection(state: DiagnosticsUiState, actions: DiagnosticsActions) {
     Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+        // First, because it changes what the probes below will record: somebody about to reproduce
+        // a failure should turn it on *before* the attempt, not after.
+        SettingSwitch(
+            title = stringResource(R.string.diag_detailed_log_title),
+            detail = stringResource(R.string.diag_detailed_log_detail),
+            checked = state.detailedLog,
+            onChange = actions.onDetailedLog,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
             // The key store is what the bind exchange signs with, and a broken one is invisible
             // until a phone is present. This runs the same calls without a phone.

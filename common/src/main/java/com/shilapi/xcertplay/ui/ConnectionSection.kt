@@ -153,9 +153,9 @@ fun ConnectionSection(state: ConnectionUiState, actions: ConnectionActions) {
     }
 }
 
-/** A titled switch with its explanation; the settings page has five of these now. */
+/** A titled switch with its explanation; both the connection and the diagnostic block use it. */
 @Composable
-private fun SettingSwitch(
+internal fun SettingSwitch(
     title: String,
     detail: String,
     checked: Boolean,
