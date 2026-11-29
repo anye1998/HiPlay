@@ -120,3 +120,25 @@ video stats rx=56.2fps shown=56.4fps maxGap=73ms kbps=28899 ...
 - If `shown` keeps up with `rx` but `rx` is low while you scroll, compare picture settings and the Wi-Fi link. The counters alone cannot distinguish phone encoding, transport delays or backpressure, and do not rule out every head-unit problem.
 - `decode p50/p90` is the time from queueing a frame into the decoder to dequeueing its output. Frames queued before an input gap of more than 0.5 s (a still screen) are left out of both `decode p50/p90` and `late`. With smooth video on, `late` counts frames shown at once because they left the decoder after their display time, or had no usable display time; frames held over a pause in the iPhone's frames are left out too, since no delay could have hidden them. `delay` is the display delay at the last paced frame.
 - `maxGap` is the largest interval between received frames shorter than 2 s; longer intervals are excluded. A static screen may also produce gaps because the iPhone need not send new frames. A single large value is not evidence of a stall by itself.
+
+## 5. HiCar receiver: the pause is **not** wired in 0.2.29
+
+The section above says DiPlay pauses the search during Wi-Fi Direct sessions with network ADB approved. That is no longer true of the HiCar build: the only caller of `WifiScanPause` lived in the CarPlay orchestration and was deleted with it (commit `007c518`). The class and its `app_process` helper are still in `shared/.../network/`, complete and unchanged, but nothing constructs them — `grep -r WifiScanPause` over the repository returns only its own two files.
+
+So the risk itself is unchanged and unmitigated:
+
+- the receiver opens the **same 5 GHz Wi-Fi Direct group** (`HiCarController.openAccessPoint`, `WifiP2pChannels.AUTO_5_GHZ`);
+- the head unit's own Wi-Fi client is still not joined to anything, which is the state in which BYD firmware scans every band every 10 s;
+- on a single-radio unit each scan leaves the group's channel, and the phone's video and audio packets sent meanwhile are lost.
+
+Where it would go back, if that is wanted:
+
+| Step | Place |
+| --- | --- |
+| start | `HiCarController.openAccessPoint()`, after a backend is chosen, gated on `WifiScanPause.eligible(info.backend)` (Wi-Fi Direct only) |
+| stop | both places that close the group: `releaseChain()` and `dropWirelessTransport()` |
+| recovery | `WifiScanPause.restoreIfNeeded(context)` once at receiver start, for a session that was killed |
+
+Nothing happens without approved network ADB, and the helper only turns off the framework's automatic joining — never `svc wifi`, never the group itself. The reason it is not wired today is that the HiCar wireless path has not connected on this car yet (the phone cannot dial the advertisement's rotating BLE address), so the change could not be observed: switching a system-wide auto-join setting off and on again without a session to look at is how a car ends up not rejoining its own network.
+
+How to tell it is needed, once wireless does connect: `HiSight:` access-unit counts and the audio `datagram(s)` line stall together on a **fixed rhythm** (about 10 s), with no packet loss reported by the phone side, while a wired session on the same unit shows no such rhythm.
