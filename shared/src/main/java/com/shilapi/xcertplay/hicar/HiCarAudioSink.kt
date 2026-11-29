@@ -297,7 +297,24 @@ internal class HiCarAudioSink(
                     applyVolume(targetVolume())
                     if (pending == null) pending = queue.poll(IDLE_POLL_MILLIS, TimeUnit.MILLISECONDS)
                     val frame = pending
-                    if (frame != null) {
+                    if (frame != null && frame.codec == HiCarAudioCodec.PCM) {
+                        // PCM needs no decoder: it is already what an AudioTrack takes. The rate and
+                        // channel count are the ones the phone declared, and nothing in the stream
+                        // says otherwise.
+                        if (track == null || frame.sampleRate != rate || frame.channels != channels) {
+                            rate = frame.sampleRate
+                            channels = frame.channels
+                            buildTrack(
+                                frame.sampleRate,
+                                frame.channels,
+                                AudioFormat.ENCODING_PCM_16BIT,
+                                HiCarAudioCodec.PCM,
+                            )
+                        }
+                        writePcm(frame.data, frame.bigEndian)
+                        frame.wipe()
+                        pending = null
+                    } else if (frame != null) {
                         if (codec == null || frame.sampleRate != rate || frame.channels != channels) {
                             codec?.let { old -> runCatching { old.stop() }; runCatching { old.release() } }
                             codec = createDecoder(frame.sampleRate, frame.rateIndex, frame.channels)
@@ -368,7 +385,12 @@ internal class HiCarAudioSink(
             return created
         }
 
-        private fun buildTrack(sampleRate: Int, channelCount: Int, pcmEncoding: Int) {
+        private fun buildTrack(
+            sampleRate: Int,
+            channelCount: Int,
+            pcmEncoding: Int,
+            codec: HiCarAudioCodec = HiCarAudioCodec.AAC,
+        ) {
             track?.let { old ->
                 runCatching { old.pause() }
                 runCatching { old.flush() }
@@ -381,7 +403,8 @@ internal class HiCarAudioSink(
             built.play()
             val channel = HiCarAudioSettings.label(settings.streamFor(route))
             onLog(
-                "audio: ${route.name.lowercase()} lane started, AAC $sampleRate Hz, $channelCount channel(s), $channel",
+                "audio: ${route.name.lowercase()} lane started, ${codec.name} $sampleRate Hz, " +
+                    "$channelCount channel(s), $channel",
             )
         }
 
@@ -397,43 +420,62 @@ internal class HiCarAudioSink(
             track?.let { runCatching { it.setVolume(volume) } }
         }
 
+        /** Decoded AAC straight from the decoder's output buffer. */
         private fun write(buffer: ByteBuffer?) {
-            val audio = track ?: return
             val pcm = buffer ?: return
             if (route == HiCarAudioRoute.MEDIA && (paused || !focused)) return
+            if (!pcm.hasRemaining()) return
+            // AudioTrack can only multiply through a byte array: the buffer has to be copied out,
+            // changed, and written back. This is the one allocation the gain feature adds, and it
+            // only happens while the car is moving.
+            val samples = ByteArray(pcm.remaining())
+            pcm.get(samples)
+            writeSamples(samples)
+        }
+
+        /**
+         * PCM taken straight off the wire.
+         *
+         * Nothing decodes it; the only work before the write is the byte swap a big-endian phone
+         * needs. Everything else is already 16-bit little-endian, which is what the track takes.
+         */
+        private fun writePcm(data: ByteArray, bigEndian: Boolean) {
+            if (route == HiCarAudioRoute.MEDIA && (paused || !focused)) return
+            if (data.isEmpty()) return
+            if (bigEndian) {
+                var index = 0
+                while (index + 1 < data.size) {
+                    val first = data[index]
+                    data[index] = data[index + 1]
+                    data[index + 1] = first
+                    index += 2
+                }
+            }
+            writeSamples(data)
+        }
+
+        /** Applies the speed gain, then blocks until the track has taken every byte. */
+        private fun writeSamples(samples: ByteArray) {
+            val audio = track ?: return
             val gain = gainFor(route)
             // A non-media lane making a sound is what the music has to make room for.
             if (route != HiCarAudioRoute.MEDIA) holdDuck()
             var written = 0
-            if (gain != 0.0 && pcm.hasRemaining()) {
-                // AudioTrack can only multiply through a byte array: the buffer has to be copied out,
-                // changed, and written back. This is the one allocation on the audio path that the
-                // gain feature adds, and it only happens while the car is moving.
-                val samples = ByteArray(pcm.remaining())
-                pcm.get(samples)
-                val stats = HiCarPcmGain.applyPcm16(samples, 0, samples.size, gain)
-                if (stats.limited > 0 && (decoded <= 3 || decoded % 400 == 0L)) {
-                    onLog(
-                        "audio: ${route.name.lowercase()} speed gain +%.1f dB, limiter engaged on %d of %d samples".format(
-                            gain, stats.limited, stats.samples,
-                        ),
-                    )
-                }
-                var offset = 0
-                while (offset < samples.size && !closed && !this@HiCarAudioSink.closed) {
-                    val count = audio.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (count < 0) throw IOException("audio write failed")
-                    if (count == 0) break
-                    offset += count
-                    written += count
-                }
-            } else {
-                while (pcm.hasRemaining() && !closed && !this@HiCarAudioSink.closed) {
-                    val count = audio.write(pcm, pcm.remaining(), AudioTrack.WRITE_BLOCKING)
-                    if (count < 0) throw IOException("audio write failed")
-                    if (count == 0) break
-                    written += count
-                }
+            val stats = HiCarPcmGain.applyPcm16(samples, 0, samples.size, gain)
+            if (gain != 0.0 && stats.limited > 0 && (decoded <= 3 || decoded % 400 == 0L)) {
+                onLog(
+                    "audio: ${route.name.lowercase()} speed gain +%.1f dB, limiter engaged on %d of %d samples".format(
+                        gain, stats.limited, stats.samples,
+                    ),
+                )
+            }
+            var offset = 0
+            while (offset < samples.size && !closed && !this@HiCarAudioSink.closed) {
+                val count = audio.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                if (count < 0) throw IOException("audio write failed")
+                if (count == 0) break
+                offset += count
+                written += count
             }
             if (written > 0) {
                 decoded++

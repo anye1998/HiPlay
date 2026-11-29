@@ -212,23 +212,29 @@ internal class HiCarSpeakerControl(
                         throw HiCarWireException("speaker simple mode")
                     }
                     if (id == session) return replies
+                    // The 200 comes first: it is the phone's trigger being acknowledged, and the
+                    // reference implementation does it in this order. The SETUP then arrives as a
+                    // separate request of this side's own, which is why the phone answers it by CSeq.
+                    replies.add(ack(cseq, id))
                     receiver.begin()
                     session = id
                     replies.add(
                         request(
                             "SETUP",
-                            // RTCP is refused with `--1`: the phone checks it is negative before it
-                            // builds a sender, and any other value fails the setup outright.
-                            "Transport" to "RTP/AVP/UDP;unicast;client_port=${receiver.port}--1",
+                            // The header order is part of the wire format in the reference
+                            // implementation, which sends these in exactly this sequence.
                             "Simple" to "1",
                             "CryptoVer" to "1",
                             "CryptoAbility" to "222",
                             "CryptoAlg" to "aes128-ctr",
                             "Fillp" to "0",
-                            // 1 is AAC (0 is PCM). The phone sends what 2102 announced, but the header
-                            // has to agree with it: the reference sends the declared codec here, and
-                            // saying PCM while decoding AAC is a mismatch waiting to bite.
+                            // 1 is AAC (0 is PCM), matching what 2102 announced. What the phone really
+                            // sends is settled from the payload, never from this header.
                             "Codec" to "1",
+                            // RTCP is refused with `--1`: the phone checks it is negative before it
+                            // builds a sender, and any other value fails the setup outright. UDP sends
+                            // no `TCP` header at all; only a TCP setup carries `TCP: 1`.
+                            "Transport" to "RTP/AVP/UDP;unicast;client_port=${receiver.port}--1",
                         ),
                     )
                     setupSequence = sequence
@@ -264,18 +270,18 @@ internal class HiCarSpeakerControl(
         when {
             startLine.startsWith("SET_PARAMETER ") -> {
                 val parameters = headers["audioparameter"] ?: throw HiCarWireException("speaker audio format")
-                val match = AUDIO_FORMAT.find(parameters)
-                if (match == null || match.range.last != parameters.length - 1 || body.isNotEmpty()) {
-                    throw HiCarWireException("speaker audio format")
-                }
                 replies.add(ack(cseq, id))
-                // The declared rate and channel count are the only description a headerless access
-                // unit will ever have, so they are handed to the parser as soon as the phone states
-                // them, not when the first packet arrives.
-                receiver.declareFormat(match.groupValues[1].toInt(), match.groupValues[2].toInt())
+                val values = audioParameters(parameters)
+                val rate = values["samplerate"]?.toIntOrNull()?.takeIf { it in 8_000..192_000 }
+                val channels = values["channelnum"]?.toIntOrNull()?.takeIf { it in 1..8 }
+                // The declared rate and channel count are the only description a headerless payload
+                // will ever have, so they are handed to the parser as soon as the phone states them,
+                // not when the first packet arrives. Nothing is refused here: a value this build
+                // cannot read is worth a line in the log, not the end of the audio session.
+                if (rate != null && channels != null) receiver.declareFormat(rate, channels)
                 onLog(
-                    "speaker: phone audio is AAC ${match.groupValues[1]} Hz, " +
-                        "${match.groupValues[2]} channel(s)",
+                    "speaker: phone declares ${rate ?: "no"} Hz, ${channels ?: "no"} channel(s), " +
+                        "codec ${values["codec"] ?: "unstated"}; ParaAudio=$parameters",
                 )
             }
 
@@ -316,7 +322,22 @@ internal class HiCarSpeakerControl(
         val CSEQ = Regex("[0-9]{1,9}")
         val SESSION_ID = Regex("[0-9]{1,10}")
         val TRIGGER = Regex("msdp_trigger_method:\\s*([A-Z]+)\\s*")
-        val TRANSPORT = Regex("RTP/AVP/UDP;unicast;client_port=([0-9]+)--1;server_port=([0-9]+)--1")
-        val AUDIO_FORMAT = Regex("SampleRate=(48000|44100|32000|24000|16000|8000);Format=16;ChannelNum=([12]);Codec=0")
+        val TRANSPORT = Regex("client_port=([0-9]+)--1;server_port=([0-9]+)--1")
+        val PARAMETER = Regex("([A-Za-z]+)=([^;,]*)")
+
+        /**
+         * `ParaAudio` as name/value pairs, e.g. `SampleRate=48000;Format=16;ChannelNum=2;Codec=0`.
+         *
+         * Read as a map rather than a fixed pattern: which names a phone sends, and in which order,
+         * is not part of any document, and a pattern that insists on one order refused a session the
+         * phone considered fine.
+         */
+        fun audioParameters(text: String): Map<String, String> {
+            val values = LinkedHashMap<String, String>()
+            for (match in PARAMETER.findAll(text)) {
+                values[match.groupValues[1].lowercase()] = match.groupValues[2].trim()
+            }
+            return values
+        }
     }
 }

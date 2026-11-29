@@ -31,10 +31,15 @@ internal object HiCarAudioBus {
     private const val MAX_BUS = 63
 
     /** The bus number, or [UNKNOWN] when the low half is outside the documented range. */
-    fun busOf(ssrc: Long): Int {
-        val low = ssrc and 0xFFFF
-        return if (low in BASE..BASE + MAX_BUS) (low - BASE).toInt() else UNKNOWN
-    }
+    fun busOf(ssrc: Long): Int = busOfLane(ssrc and 0xFFFF)
+
+    /**
+     * The bus a lane number stands for.
+     *
+     * The phone writes `1000 + bus` in the low half of the SSRC, and — when it splits the audio —
+     * the same number as four trailing bytes in the payload. Either place spells it the same way.
+     */
+    fun busOfLane(lane: Long): Int = if (lane in BASE..BASE + MAX_BUS) (lane - BASE).toInt() else UNKNOWN
 
     /** The Android usage in the high half; 0 means "the phone did not say". */
     fun usageOf(ssrc: Long): Int = ((ssrc ushr 16) and 0xFFFF).toInt()

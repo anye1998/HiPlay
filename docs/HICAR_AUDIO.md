@@ -113,3 +113,59 @@ audio: datagram rejected (audio ADTS header); contents not logged   ×3
 
 单测：`a payload without an adts header is played as one access unit`、
 `an rfc3640 au header is stripped before the access unit`，ADTS 路径的旧用例全部保留。
+
+## 2026-11-29：按参考项目 0.3.0 重做载荷识别（这才是「没声音」的真因）
+
+上一节把 `audio: datagram rejected (audio ADTS header)` 解释成「裸 AAC」，那仍然是从一行业务日志倒推的结论。
+把参考项目 **0.3.0**（`GGBondLab/OpenHC`，本机验证过的版本）整段读完后，真正的做法是这样的：
+
+> `AudioDepacketizer` 的注释第一句：**载荷的实际编码按载荷本身判断（以 ADTS 头开头就是 AAC，否则当 PCM），
+> 不看车机要的是什么。**
+
+也就是说，这个接收端原来「一律 ADTS、否则作废」的前提，在协议里根本不存在。参考项目支持的是三种形状：
+
+| 形状 | 判据 | 处理 |
+| --- | --- | --- |
+| ADTS 帧 | 同步字 `0xFF 0xF?`、layer 00、采样率索引 ≤12、帧长装得下 | 去头，交 AAC 访问单元 |
+| 12 字节前缀 + ADTS | 前缀第 0 字节 0、第 1 字节 1..3，第 10～11 字节（大端）等于 ADTS 帧长 | 去前缀，再按 ADTS |
+| 16 位 PCM（常带同一前缀，可能带 4 字节包尾路号） | 相邻采样差的平均绝对值 < 13000（两种字节序里取小的） | 直接写 `AudioTrack` |
+
+外加一个关键事实：**`ParaAudio` 里手机报的是 `Codec=0`，按 SETUP 里的编号就是 PCM**。我们原来那行
+`speaker: phone audio is AAC …` 是把手机自己的声明改写成我们想听的答案，日志因此一直在骗人。
+
+### 现在这一版（`HiCarAudioPayload.kt`，纯逻辑，有单测）
+
+- `HiCarPayloadHeader`：12 字节前缀（声明长度必须装得下、且最多多 16 字节）、包尾 4 字节路号（第 2 字节 1、
+  第 3 字节非 0 时有效）。包尾路号优先于 SSRC —— 分流时 SSRC 低 12 位会逐包变化，包尾才是稳定的路号。
+- `HiCarAdtsHeader`：ADTS 粗判，与参考项目的判据一致。
+- `HiCarPcmProbe`：相邻采样平均绝对差判「像不像声音」，两种字节序取小者；样本不足 64 个差值时不下结论。
+- `HiCarPcmByteOrder`：逐包累计两种字节序的差值，攒够 4096 个差值且一侧不到另一侧一半才定；静音一直不定
+  （按小端放），免得把本来正常的流换坏。
+- 判定结果**记在流上**，只在变化时打一行：`audio: payload is PCM — 16-bit PCM behind the 12-byte prefix; 48000 Hz, 2 channel(s)`。
+
+播放端：`HiCarAudioSink` 的每条 lane 现在两种都能放 —— AAC 走 `MediaCodec`，PCM 直接进 `AudioTrack`
+（16 位、按声明采样率/声道），大端的在写入前交换字节；增益与限幅对两者都生效。
+
+### 另外两处握手对齐
+
+- **先回 200，再发 SETUP**。参考项目的顺序是：手机 `SET_PARAMETER`（`msdp_trigger_method: OPTIONS`）→
+  车机回 200（带手机自己的 CSeq）→ 车机用自己的计数器发 SETUP。我们原来直接发 SETUP。
+- **SETUP 头顺序**按参考项目：`ServiceID, ServiceType: 3, DataSessionID, CSeq, Simple, CryptoVer,
+  CryptoAbility, CryptoAlg, Fillp, Codec, Transport`；UDP 不写 `TCP` 头，`Transport` 里的
+  `client_port=<port>--1` 保持（第二个口写 -1 表示不建 RTCP，手机建发送端前会检查它小于 0）。
+- **`ParaAudio` 改成按 `名=值` 解析**，不再用一条固定顺序的正则；值读不懂时只记日志、不下结论，
+  免得一行格式差异把整条音频会话掐掉。
+
+### 下一份日志要看的
+
+```
+speaker: phone declares 48000 Hz, 2 channel(s), codec 0; ParaAudio=SampleRate=48000;Format=16;ChannelNum=2;Codec=0
+audio: payload is PCM — 16-bit PCM behind the 12-byte prefix; 48000 Hz, 2 channel(s)
+audio: media lane started, PCM 48000 Hz, 2 channel(s), …
+audio: 1 PCM block(s) on media …            ← 声音应当在放了
+```
+
+若出现 `audio: payload is AAC (was PCM)` 或反复变化，说明判定被抖动影响，那条日志会带上是哪几个字节造成的。
+
+**仍未验证**：这台手机到底发 PCM 还是 AAC、12 字节前缀是否真的存在。这三行会在下一次上车时直接给出答案，
+不需要再猜。

@@ -3,7 +3,13 @@ package com.shilapi.xcertplay.hicar
 import java.io.IOException
 import java.util.Arrays
 
-/** One AAC access unit recovered from the phone's audio stream. */
+/**
+ * One piece of the phone's audio: either an AAC access unit or a run of 16-bit PCM.
+ *
+ * Which one it is comes from the payload itself ([HiCarAudioCodec]); the receiver never decides
+ * from what it asked the phone for, because the two disagree in practice. `samples` is the frame
+ * count for AAC (1024 for AAC-LC) and the number of frames per channel for PCM.
+ */
 internal class HiCarAudioFrame(
     val data: ByteArray,
     val sampleRate: Int,
@@ -13,6 +19,10 @@ internal class HiCarAudioFrame(
     val stream: Int,
     /** What the phone says this sound is for, from the RTP SSRC. */
     val route: HiCarAudioRoute = HiCarAudioRoute.MEDIA,
+    /** What the payload turned out to hold. */
+    val codec: HiCarAudioCodec = HiCarAudioCodec.AAC,
+    /** PCM only: the phone wrote its samples big-endian, so they have to be swapped to play. */
+    val bigEndian: Boolean = false,
 ) {
     fun wipe() = data.fill(0)
 }
@@ -38,9 +48,16 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         var timestamp = -1L
         var rate = 0
         val pending = HashMap<Int, Packet>()
+
+        /** What the payload turned out to hold; null until a packet settles it. */
+        var codec: HiCarAudioCodec? = null
+
+        /** The PCM byte-order detector, kept per channel count because both can appear on one SSRC. */
+        val byteOrder = HashMap<Int, HiCarPcmByteOrder>()
     }
 
     private val streams = HashMap<Int, Stream>()
+    private var trailerNoted = false
     private var probes = 0
     private var framingProbes = 0
 
@@ -84,10 +101,9 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         // which was enough to split streams but threw the "what is this sound for" part away.
         var ssrc = 0L
         for (index in 8..11) ssrc = (ssrc shl 8) or (rtp[index].toLong() and 0xFF)
-        val bus = HiCarAudioBus.busOf(ssrc)
-        val route = HiCarAudioRoute.of(HiCarAudioBus.usageOf(ssrc), bus)
+        val busFromSsrc = HiCarAudioBus.busOf(ssrc)
         // The native stream key is the low twelve bits of the SSRC.
-        val streamId = ((rtp[10].toInt() and 0x0F) shl 8) or (rtp[11].toInt() and 0xFF)
+        val streamFromSsrc = ((rtp[10].toInt() and 0x0F) shl 8) or (rtp[11].toInt() and 0xFF)
         var start = RTP_HEADER_BYTES + (rtp[0].toInt() and 0x0F) * 4
         var end = rtp.size
         if (start > end) throw HiCarWireException("audio CSRC")
@@ -101,6 +117,17 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
             end -= padding
         }
         if (start >= end) throw HiCarWireException("audio empty RTP")
+        // When the phone splits the audio, the bus number can also be four trailing bytes inside the
+        // payload — and then the low twelve bits of the SSRC change from packet to packet, so the
+        // tail is the better name for the stream. It has to be read before anything is copied out.
+        val trailer = HiCarPayloadHeader.trailerBus(rtp, start, end - start)
+        val bus = if (trailer >= 0) HiCarAudioBus.busOfLane(trailer) else busFromSsrc
+        if (trailer >= 0 && bus < 0 && !trailerNoted) {
+            trailerNoted = true
+            onLog("audio: a payload tail names bus $trailer, which is outside the documented range; using the SSRC")
+        }
+        val route = HiCarAudioRoute.of(HiCarAudioBus.usageOf(ssrc), if (bus >= 0) bus else busFromSsrc)
+        val streamId = if (trailer >= 0) (trailer and 0xFFFF).toInt() else streamFromSsrc
         if (probes < PROBE_PACKETS && HiCarDebug.enabled("debug.hicar.audio")) {
             probes++
             // The one place a per-packet purpose marker could hide is the RTP header itself, and it
@@ -111,11 +138,11 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
                     "payloadType=${rtp[1].toInt() and 0x7F}",
             )
         }
-        val decoded = payloadFrames(rtp, start, end, streamId, route)
         val state = streams.getOrPut(streamId) {
             if (streams.size >= MAX_STREAMS) throw HiCarWireException("audio stream limit")
             Stream(sequence)
         }
+        val decoded = payloadFrames(rtp, start, end, streamId, route, state, trailer)
         val distance = (sequence - state.expected) and 0xFFFF
         if (distance >= 32_768 || state.pending.containsKey(sequence)) {
             duplicates++
@@ -172,12 +199,17 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
     }
 
     /**
-     * One RTP payload in, access units out, whichever framing the phone chose.
+     * One RTP payload in, frames out, whichever encoding and framing the phone chose.
      *
-     * The stream was written around ADTS because that is what the first phone sent. This one does
-     * not send ADTS at all: the 2026-11-28 log shows every datagram arriving, decrypting and then
-     * being thrown away as `audio ADTS header`. Silence was the only symptom, so both framings are
-     * handled here and the decision is printed once per session.
+     * Three shapes have been seen on real phones, and all three are handled here in this order:
+     *
+     * 1. an ADTS frame, with or without the 12-byte prefix some phones put in front of everything;
+     * 2. 16-bit PCM, likewise with or without that prefix, and with an optional four-byte bus tail;
+     * 3. nothing recognisable, in which case the payload is one bare AAC access unit — the shape
+     *    this build asked the phone for.
+     *
+     * The decision is recorded on the stream and printed when it changes, because "which of those
+     * three is it" is the one question that made the previous logs unreadable.
      */
     private fun payloadFrames(
         payload: ByteArray,
@@ -185,21 +217,121 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
         end: Int,
         streamId: Int,
         route: HiCarAudioRoute,
+        state: Stream,
+        trailer: Long,
     ): List<HiCarAudioFrame> {
-        if (end - start >= 7 && payload[start].toInt() and 0xFF == 0xFF &&
-            (payload[start + 1].toInt() and 0xF6) == 0xF0
-        ) {
+        val length = end - start
+        val prefixed = HiCarPayloadHeader.adtsLength(payload, start, length)
+        if (prefixed > 0) {
+            noteCodec(state, HiCarAudioCodec.AAC, "an ADTS frame behind the 12-byte prefix")
+            val at = start + HiCarPayloadHeader.SIZE
+            return adts(payload, at, at + prefixed, streamId, route)
+        }
+        if (HiCarAdtsHeader.looksLike(payload, start, length)) {
+            noteCodec(state, HiCarAudioCodec.AAC, "in-band ADTS")
             return adts(payload, start, end, streamId, route)
         }
-        return raw(payload, start, end, streamId, route)
+        // Where the sound starts: after the prefix, and before the bus tail when the phone wrote one.
+        val declared = HiCarPayloadHeader.pcmLength(payload, start, length)
+        val at: Int
+        val size: Int
+        when {
+            trailer >= 0 -> {
+                at = start + HiCarPayloadHeader.SIZE
+                size = length - HiCarPayloadHeader.SIZE - HiCarPayloadHeader.TRAILER_BUS_BYTES
+            }
+            declared > 0 -> {
+                at = start + HiCarPayloadHeader.SIZE
+                size = declared
+            }
+            else -> {
+                at = start
+                size = length
+            }
+        }
+        val judgeable = HiCarPcmProbe.canJudge(size, declaredChannels)
+        val pcmLike = if (judgeable) {
+            HiCarPcmProbe.looksLike(payload, at, size, declaredChannels)
+        } else {
+            // Too short to tell: a stream that is already known to be PCM stays PCM, anything else
+            // is left to the encoding this build asked for.
+            state.codec == HiCarAudioCodec.PCM
+        }
+        if (pcmLike && size >= 2) {
+            noteCodec(
+                state,
+                HiCarAudioCodec.PCM,
+                "16-bit PCM" + when {
+                    trailer >= 0 -> " behind the 12-byte prefix, with a $trailer bus tail"
+                    declared > 0 -> " behind the 12-byte prefix"
+                    else -> " with no prefix at all"
+                },
+            )
+            return pcm(payload, at, size, streamId, route, state)
+        }
+        noteCodec(
+            state,
+            HiCarAudioCodec.AAC,
+            "no ADTS header, and the payload does not read as 16-bit PCM",
+        )
+        return raw(payload, at, at + size, streamId, route)
+    }
+
+    /** Prints the payload decision whenever it changes, with the bytes that settled it. */
+    private fun noteCodec(state: Stream, codec: HiCarAudioCodec, why: String) {
+        val previous = state.codec
+        if (previous == codec) return
+        state.codec = codec
+        val changed = if (previous == null) "" else " (was ${previous.name})"
+        onLog(
+            "audio: payload is ${codec.name}$changed — $why; " +
+                "$declaredSampleRate Hz, $declaredChannels channel(s)",
+        )
+    }
+
+    /**
+     * A run of 16-bit PCM, in the format the phone declared in `SET_PARAMETER`.
+     *
+     * The byte order is not in any header. It is inferred from the samples themselves, once per
+     * stream, and left at little-endian until the evidence is clear — silence looks identical both
+     * ways, and a wrong swap on a working stream would be a new bug.
+     */
+    private fun pcm(
+        payload: ByteArray,
+        start: Int,
+        size: Int,
+        streamId: Int,
+        route: HiCarAudioRoute,
+        state: Stream,
+    ): List<HiCarAudioFrame> {
+        val channels = declaredChannels
+        val samples = size / (2 * channels)
+        if (samples <= 0) throw HiCarWireException("audio PCM size")
+        val order = state.byteOrder.getOrPut(channels) { HiCarPcmByteOrder(channels) }
+        if (order.offer(payload, start, size)) {
+            onLog("audio: PCM byte order is ${order.order.name.lowercase().replace('_', ' ')}")
+        }
+        return listOf(
+            HiCarAudioFrame(
+                data = Arrays.copyOfRange(payload, start, start + size),
+                sampleRate = declaredSampleRate,
+                rateIndex = rateIndexOf(declaredSampleRate),
+                channels = channels,
+                samples = samples,
+                stream = streamId,
+                route = route,
+                codec = HiCarAudioCodec.PCM,
+                bigEndian = order.bigEndian,
+            ),
+        )
     }
 
     /**
      * A payload with no in-band configuration: one access unit, described by the declared format.
      *
      * RTP carries AAC two ways in practice. `RFC 3640`'s `AAC-hbr` mode prefixes an AU-headers
-     * section — two bytes of length in bits, then a two-byte header holding the AU size in 13 bits —
-     * while other stacks put the raw access unit straight into the payload. The AU-header is
+     * section - two bytes of length in bits, then a two-byte header holding the AU size in 13 bits -
+     * while other stacks put the raw access unit straight into the payload. The AU header is
      * stripped when its size agrees with the payload, and the whole payload is used otherwise; both
      * give the decoder a bare AAC frame, which is what `csd-0` is configured for.
      */
@@ -216,7 +348,7 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
             // The bytes themselves, not a description: whether this is an AU header, a length prefix
             // or a codec nobody declared is only ever settled by looking at them.
             onLog(
-                "audio: payload without an ADTS header, ${end - start} bytes, first " +
+                "audio: payload without ADTS, ${end - start} bytes, first " +
                     payload.copyOfRange(start, minOf(end, start + 12)).joinToString(" ") {
                         "%02X".format(it.toInt() and 0xFF)
                     } + "; treated as one AAC access unit at $declaredSampleRate Hz",
@@ -235,16 +367,16 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
                 }
             }
         }
-        val rateIndex = RATES.indexOf(declaredSampleRate).let { if (it < 0) RATE_48K else it }
         return listOf(
             HiCarAudioFrame(
                 data = Arrays.copyOfRange(payload, at, at + size),
                 sampleRate = declaredSampleRate,
-                rateIndex = rateIndex,
+                rateIndex = rateIndexOf(declaredSampleRate),
                 channels = declaredChannels,
                 samples = 1024,
                 stream = streamId,
                 route = route,
+                codec = HiCarAudioCodec.AAC,
             ),
         )
     }
@@ -283,12 +415,19 @@ internal class HiCarAudioMedia(private val onLog: (String) -> Unit = {}) {
                     samples = 1024,
                     stream = streamId,
                     route = route,
+                    codec = HiCarAudioCodec.AAC,
                 ),
             )
             at += length
         }
         if (output.isEmpty()) throw HiCarWireException("audio empty payload")
         return output
+    }
+
+    /** Index of [sampleRate] in [RATES], or 48 kHz when the table does not have it. */
+    private fun rateIndexOf(sampleRate: Int): Int {
+        val index = RATES.indexOf(sampleRate)
+        return if (index < 0) RATE_48K else index
     }
 
     companion object {

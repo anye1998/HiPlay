@@ -1,5 +1,18 @@
 # Unreleased — HiCar only
 
+- **Audio: the payload decides what it is, ported from the reference at 0.3.0.** Read against
+  `GGBondLab/OpenHC` 0.3.0 rather than guessed from a log, the receiver had the premise wrong: the
+  reference never assumes ADTS. `AudioDepacketizer` says so in its first paragraph — the encoding is
+  taken from the payload (an ADTS header means AAC, otherwise PCM), not from what the car asked for —
+  and this phone's `ParaAudio` says `Codec=0`, which is PCM. Three shapes now go through
+  `HiCarAudioPayload`: ADTS; a 12-byte prefix followed by ADTS; and 16-bit PCM, with or without that
+  prefix and with an optional four-byte bus tail. The tail wins over the SSRC, because a split stream
+  changes the SSRC's low twelve bits per packet. PCM is played straight into an `AudioTrack` (byte
+  order inferred from the samples, swapped only when it is really big-endian), AAC still goes through
+  `MediaCodec`; the speed gain and limiter apply to both. The decision is logged once per change.
+  Two handshake details were aligned at the same time: the 200 for the phone's trigger now goes out
+  before the SETUP (the reference order), the SETUP headers are in the reference's order, and
+  `ParaAudio` is parsed as name/value pairs so an unexpected field can no longer end the session.
 - **Audio: the phone's stream is not ADTS, and every packet was being thrown away.** The 23:12 log
   shows the session finally coming up — SETUP, the phone's port, `AAC 48000 Hz, 2 channel(s)`, and a
   guidance-focus message — and then `audio: datagram rejected (audio ADTS header)` three times and
