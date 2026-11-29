@@ -1,5 +1,13 @@
 # Unreleased — HiCar only
 
+- **Build 0.2.29 (48) is the first build that carries the lane split.** 0.2.28 was cut seven minutes
+  after the 19:14 log, so that log describes 0.2.27 (46) — the build without `HiCarAudioRouter`.
+  Nothing was re-tested to reach that conclusion: the log's own header says `0.2.27-debug (46)`, and
+  the fix commit is timestamped 19:23 against the log's 19:14. The version is bumped so a log can
+  never again be read against the wrong code. Replaying the log's two packet shapes (ADTS behind the
+  12-byte prefix, tails 8 and 4096) through `HiCarAudioMedia` into `HiCarAudioSink` now prints
+  `media lane started … 自动` and `navigation lane started … 声道 14`, with no `lane moved` line when
+  guidance starts talking (`HiCarAudioChannelSwitchTest`).
 - **Audio: the phone really splits, and both lanes were being called music.** The 19:14 log carries two
   streams (tails 8 and 4096) and every one of them on the media lane. Three defects, all ported now:
   the payload tail is a *lane* number (`(1000 + tail) & 0xFFF`), so 4096 is lane 1000 = bus 0 =
