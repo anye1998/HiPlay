@@ -205,3 +205,24 @@ audio: 1 PCM block(s) on media …            ← 声音应当在放了
 单测：`guidance moves the music lane only when the phone mixes it in`、`a lane left on automatic stays automatic through a prompt`。
 
 **仍未验证**：这台车机 14 号声道的实际音量曲线是否与自带导航一致（11-20 那次是生效的，但那次是单音轨、无 lane 结构）。
+
+### 上车前已经验过的部分（0.2.27 之后，`HiCarAudioChannelSwitchTest`）
+
+不靠日志推断，用 Robolectric 直接驱动播放线程：
+
+1. **媒体 lane 起在媒体声道**（`lane started, PCM … 声道 3`）；
+2. **播报开始 → 重建到导航声道**（`lane moved to 声道 14`），而且**没有** `channel 14 is not usable` 那一行
+   —— 说明 14 号声道是被旧构造器真正建成，不是被 ROM 拒绝后退回用途路由；
+3. **播报结束 → 回到媒体声道**（`lane moved to 声道 3`）；
+4. **手机真分路时不动音乐**（存在 navigation lane → 断言没有任何 `lane moved`）；
+5. **PCM 整条播放路径真的跑完一次**（帧 → 音轨 → 写入 → `PCM block(s)` 日志），不再只是"代码看起来对"。
+
+Robolectric 没有声卡，所以"好不好听"验不了；验的是**建在哪个声道、走没走到写入**，也就是这次出问题的那两处。
+
+### 仍然只有上车能验的两件
+
+1. 这台手机当前发的是裸 ADTS、前缀+ADTS，还是 PCM —— 日志的 `payload is …` 会直接说；
+2. 14 号声道在这台车机上的实际音量曲线是否与自带导航一致（11-20 生效过一次，但那时是单音轨结构）。
+
+断音风险：播报开始/结束时重建音轨会有几十毫秒空档，旧实现也是这么做的；如果实测发现切掉了开头的字，
+改成「播报期间提前 200 ms 切换」或「两条音轨交替」都可以，但那要实车听感来定。
