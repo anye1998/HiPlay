@@ -232,11 +232,11 @@ function viewSetup() {
     ? '<div class="qrslot">' + qrSvg() + '</div>'
     : '<div class="qrslot empty">' + ICON.qr + '</div>';
   const steps = S.running
-    ? ['手机打开「设置 → 蓝牙」，与 HiCar-0404 完成一次配对',
+    ? ['手机打开「设置 → 蓝牙」，找到这台车机，完成一次蓝牙配对',
        '手机弹出 HiCar 提示后点「连接」，再输入屏幕上的 6 位码',
        '连上后这一栏会被手机画面接替，设置仍然可以打开']
     : ['点下面的「开始」，让这辆车开始广播',
-       '手机打开「设置 → 蓝牙」，与 HiCar-0404 完成一次配对',
+       '手机打开「设置 → 蓝牙」，找到这台车机，完成一次蓝牙配对',
        '手机弹出 HiCar 提示后点「连接」，也可直接扫左边的码'];
   return `
   <div class="setup">
@@ -250,7 +250,7 @@ function viewSetup() {
         <h1 class="code mono">739 204</h1>
         <div class="chip">${chip}</div>
         ${S.running
-          ? '<div class="kv mono">热点 HiCar-0404 · 192.168.66.1 · Wi-Fi Direct 5220 MHz</div>'
+          ? '<div class="kv mono">接入点 Wi-Fi Direct 5220 MHz · 名称由系统生成（DIRECT-…）</div>'
           : '<div class="kv">插上数据线会自动启动，优先走有线</div>'}
       </div>
       <button class="btn ${S.running ? 'btn-outline' : 'btn-primary'}" data-act="toggle-run">

@@ -337,3 +337,24 @@ display: offering 1920×942 at 288 dpi (panel 1920×1080 @ 240 dpi logical 1600�
   大半个画面。
 - **量的是画面视图的高度**。本机画面铺满窗口（1920×942 对 1066×523），两者重合；若哪天出现
   上下黑边（画面比窗口更宽），边缘条会落在画面底边而不是窗口底边 —— 更贴近"画面最底部"这个说法。
+
+## 十二、界面上的名字从哪来（别再写死）
+
+方案稿里一度出现过 `HiCar-0404` 这种名字，是我手打上去的占位，代码里没有任何东西会生成它。
+真实来源一共四个，各管一段，容易混：
+
+| 出现在哪 | 值从哪来 | 说明 |
+| --- | --- | --- |
+| 手机蓝牙列表里的车机名 | **车机系统自己的蓝牙名** | 应用只把它放进 BLE 扫描响应（`HiCarBleAdvertiser` 的 `setIncludeDeviceName(true)`），不改名 |
+| 二维码载荷里的 `deviceName` | `pairName()` = `"HiCar-" + 机型码后 4 位` | 机型码 `00040A04` → `HiCar-0A04`；只进二维码，不上屏、不是接入点名 |
+| Wi-Fi Direct 组名（手机看到的热点） | 系统生成：`DIRECT-dp` + 12 位十六进制 + `-` + 4 位 | `P2pOwnership.prefix(packageName, ANDROID_ID)`，随安装/设备而定，与机型码无关 |
+| 协议里上报的设备名 | 常量 `HiCarLab`（`HiCarDeviceBusiness.DEVICE_NAME`） | DMSDP 设备信息里的名字 |
+
+顺带两个网段别混：
+
+- **无线**：接入点地址来自 Wi-Fi Direct 组的 owner（`WifiP2pGroupManager` 运行时读 `groupOwnerAddress`），
+  常见是 `192.168.49.1`，不是固定值；
+- **有线**：`192.168.66.x/24` 是我们自己起的 TUN 网段（`HiCarWiredLink.SUBNET_PREFIX`）。
+
+所以界面文案里**不写死任何设备名**：首页步骤只说"找到这台车机"，设置页只显示机型码与蓝牙地址（可编辑、
+来自偏好），接入点名称由系统生成、也不显示。
