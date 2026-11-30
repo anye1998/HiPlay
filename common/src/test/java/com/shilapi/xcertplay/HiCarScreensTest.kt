@@ -56,6 +56,7 @@ class HiCarScreensTest {
                     onSettings = {},
                     onToggle = {},
                     onOpenPermissions = {},
+                    onOpenLog = {},
                 )
             },
         )
@@ -84,6 +85,7 @@ class HiCarScreensTest {
                     onSettings = {},
                     onToggle = {},
                     onOpenPermissions = {},
+                    onOpenLog = {},
                 )
             },
         )
@@ -108,6 +110,7 @@ class HiCarScreensTest {
                     onSettings = {},
                     onToggle = {},
                     onOpenPermissions = {},
+                    onOpenLog = {},
                 )
             },
         )

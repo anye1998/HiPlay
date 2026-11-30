@@ -1,20 +1,26 @@
 package com.shilapi.xcertplay.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -23,15 +29,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import com.shilapi.xcertplay.HiCarQrCode
 import com.shilapi.xcertplay.hicar.HiCarPairingCode
 import com.shilapi.xcertplay.host.R
 
 /**
- * The page a driver sees before connecting: the code, the start button, and what happened.
+ * The page a driver sees before connecting.
  *
- * Stateless on purpose — every value arrives in [state] and every press leaves through a callback,
- * see [SetupUiState].
+ * Two columns, because the window is 1066×523 rather than a phone: the code on the left is what the
+ * driver reads and presses, the right column holds the two things that are looked at once — the QR
+ * code and the three steps — with the log one link away instead of filling the lower half.
+ *
+ * Stateless on purpose: every value arrives in [state] and every press leaves through a callback.
+ * The QR code is offered only while the radio is actually on air; a code for a car that is not
+ * advertising sends the phone to a device that does not answer, and the failure looks like a bad
+ * code rather than a switched-off radio.
  */
 @Composable
 fun SetupScreen(
@@ -40,121 +53,242 @@ fun SetupScreen(
     onSettings: () -> Unit,
     onToggle: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenLog: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(UiSpace.screen),
-        verticalArrangement = Arrangement.spacedBy(UiSpace.section),
+        horizontalArrangement = Arrangement.spacedBy(UiSpace.screen),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
-            Text(stringResource(R.string.app_title), style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = onSettings) { Text(stringResource(R.string.action_settings)) }
-        }
-        Text(stringResource(R.string.setup_status, state.status), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.setup_code_label), style = MaterialTheme.typography.bodyMedium)
-        Text(
-            state.pin,
-            style = MaterialTheme.typography.displayMedium,
-            fontFamily = FontFamily.Monospace,
-        )
-        Text(
-            stringResource(R.string.setup_code_help),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        // Only once the wireless half is actually on air: a QR code offered while the receiver is
-        // idle (or while a cable-only run is waiting) sends the phone to a car that is not
-        // advertising, and the failure looks like a bad code rather than a switched-off radio.
-        if (state.offersPairingCode) PairingCode(pairing)
-        Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.section)) {
-            Button(onClick = onToggle, enabled = state.modelReady) {
-                Text(
-                    when {
-                        !state.running -> stringResource(R.string.action_start)
-                        state.wirelessOn -> stringResource(R.string.action_stop_wireless)
-                        else -> stringResource(R.string.action_start_wireless)
-                    },
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(stringResource(R.string.app_title), style = MaterialTheme.typography.headlineSmall)
+                IconButton(onClick = onSettings) {
+                    Icon(
+                        HiCarIcons.settings,
+                        contentDescription = stringResource(R.string.action_settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
-        }
-        if (state.missingPermissions.isNotEmpty()) {
-            // The one grant this build cannot work without, said plainly next to the button that
-            // needs it: without it the access point refuses and the phone is left after HiChain
-            // with nowhere to dial. Named as the platform names it, because the name changes with
-            // the Android version (Location below 13, Nearby devices from 13).
+            Spacer(modifier = Modifier.height(UiSpace.group))
+            SectionTitle(stringResource(R.string.setup_code_label))
             Text(
-                stringResource(
-                    R.string.setup_permission_missing,
-                    state.missingPermissions.joinToString { it.substringAfterLast('.') },
-                ),
-                style = MaterialTheme.typography.bodySmall,
+                state.pin,
+                style = HiCarCodeStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(vertical = UiSpace.snug),
             )
-            TextButton(onClick = onOpenPermissions) { Text(stringResource(R.string.action_open_app_permissions)) }
-        }
-        Text(
+            StatusPill(
+                text = state.status,
+                dot = when {
+                    state.offersPairingCode -> hiCarColors.ok
+                    state.running -> hiCarColors.warn
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Text(
+                stringResource(R.string.setup_model_line, pairing.model, pairing.bluetoothAddress.ifBlank { "—" }),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = UiSpace.row),
+            )
+            Spacer(modifier = Modifier.height(UiSpace.section))
+            if (state.missingPermissions.isNotEmpty()) {
+                // Said next to the button that needs it, named as the platform names it: the grant
+                // changes name with the Android version (Location below 13, Nearby devices from 13).
+                Text(
+                    stringResource(
+                        R.string.setup_permission_missing,
+                        state.missingPermissions.joinToString { it.substringAfterLast('.') },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hiCarColors.warn,
+                )
+                TextButton(onClick = onOpenPermissions, modifier = Modifier.padding(bottom = UiSpace.row)) {
+                    Text(stringResource(R.string.action_open_app_permissions))
+                }
+            }
+            Spacer(modifier = Modifier.height(UiSpace.section))
+            // Filled only when starting: once it is on air the only action is to undo it, and a
+            // filled button there is the one a thumb finds by accident.
             if (state.running) {
-                stringResource(R.string.setup_stop_note)
+                OutlinedButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                    Text(actionLabel(state))
+                }
             } else {
-                stringResource(R.string.setup_start_note)
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
-        // The reference receiver's README makes this a prerequisite on some devices, and it is
-        // the opposite of the advice we had been giving (delete the phone's record / rotate the
-        // identity), so it goes where a first-run driver cannot miss it.
-        Text(
-            stringResource(R.string.setup_pairing_help),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Section(stringResource(R.string.section_recent_log))
-        // A plain column, not a lazy list: this screen already scrolls as a whole, and a nested
-        // lazy list inside a vertical scroll would be measured with an infinite height.
-        for (line in state.log.takeLast(UiLogTail.SETUP)) {
-            Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                Button(onClick = onToggle, enabled = state.modelReady, modifier = Modifier.fillMaxWidth()) {
+                    Text(actionLabel(state))
+                }
+            }
+            Text(
+                if (state.running) {
+                    stringResource(R.string.setup_stop_note)
+                } else {
+                    stringResource(R.string.setup_start_note)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = UiSpace.row),
+            )
+            Text(
+                stringResource(R.string.setup_pairing_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = UiSpace.row),
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f).fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(UiSpace.group),
+        ) {
+            PairingCard(state, pairing)
+            StepsCard(state)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.setup_log_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onOpenLog) { Text(stringResource(R.string.setup_log_link)) }
+            }
         }
     }
 }
 
-/**
- * The QR code a phone scans instead of typing the code.
- *
- * It carries the head unit's own Bluetooth address, so the phone dials it directly instead of
- * finding it on the air — the one path that does not depend on the 0xFDEE advertisement being
- * recognised. The code is rebuilt whenever the address, the model or the PIN changes, because a
- * QR that disagrees with the screen is worse than none.
- */
 @Composable
-private fun PairingCode(state: PairingUiState) {
-    val link = HiCarPairingCode.buildOrNull(
-        model = state.model,
-        bluetoothAddress = state.bluetoothAddress,
-        pin = state.pin,
-        deviceName = state.deviceName,
-        supportsUsb = true,
-    )
-    val bitmap = remember(link) { link?.let { HiCarQrCode.bitmap(it, QrCodePixels) } }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = stringResource(R.string.qr_content_description),
-            modifier = Modifier
-                .size(UiSize.qr)
-                .background(Color.White)
-                .padding(UiSpace.tight),
+private fun actionLabel(state: SetupUiState): String = when {
+    !state.running -> stringResource(R.string.action_start)
+    state.wirelessOn -> stringResource(R.string.action_stop_wireless)
+    else -> stringResource(R.string.action_start_wireless)
+}
+
+/** The QR card: the code while on air, and an honest placeholder while not. */
+@Composable
+private fun PairingCard(state: SetupUiState, pairing: PairingUiState) {
+    HiCarCard {
+        val link = HiCarPairingCode.buildOrNull(
+            model = pairing.model,
+            bluetoothAddress = pairing.bluetoothAddress,
+            pin = pairing.pin,
+            deviceName = pairing.deviceName,
+            supportsUsb = true,
         )
-        Text(
-            stringResource(R.string.qr_help),
-            style = MaterialTheme.typography.bodySmall,
+        val bitmap = remember(link) { link?.let { HiCarQrCode.bitmap(it, QrCodePixels) } }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(UiSpace.group),
+        ) {
+            if (state.offersPairingCode && bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = stringResource(R.string.qr_content_description),
+                    modifier = Modifier
+                        .size(UiSize.qr)
+                        .background(Color.White, RoundedCornerShape(UiSize.radiusSmall))
+                        .padding(UiSpace.row),
+                )
+            } else {
+                // Same size as a real code, so the page does not jump when Start is pressed.
+                Box(
+                    modifier = Modifier
+                        .size(UiSize.qr)
+                        .background(hiCarColors.surface2, RoundedCornerShape(UiSize.radiusSmall)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        HiCarIcons.qr,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(UiSpace.snug)) {
+                Text(stringResource(R.string.setup_qr_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        state.offersPairingCode && bitmap != null -> stringResource(R.string.qr_help)
+                        state.offersPairingCode ->
+                            stringResource(
+                                R.string.qr_unavailable,
+                                HiCarPairingCode.problem(
+                                    pairing.model,
+                                    pairing.bluetoothAddress,
+                                    pairing.pin,
+                                    pairing.deviceName,
+                                ) ?: "",
+                            )
+                        else -> stringResource(R.string.setup_qr_placeholder)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The three steps, in the order they are done, in the words a first-run driver needs. */
+@Composable
+private fun StepsCard(state: SetupUiState) {
+    val steps = if (state.running) {
+        listOf(
+            stringResource(R.string.setup_step_pair),
+            stringResource(R.string.setup_step_connect),
+            stringResource(R.string.setup_step_session),
         )
     } else {
-        val why = HiCarPairingCode.problem(state.model, state.bluetoothAddress, state.pin, state.deviceName)
-        if (why != null) {
-            Text(stringResource(R.string.qr_unavailable, why), style = MaterialTheme.typography.bodySmall)
+        listOf(
+            stringResource(R.string.setup_step_start),
+            stringResource(R.string.setup_step_pair),
+            stringResource(R.string.setup_step_scan),
+        )
+    }
+    HiCarCard {
+        SectionTitle(stringResource(R.string.setup_steps_title))
+        Column(
+            modifier = Modifier.padding(top = UiSpace.row),
+            verticalArrangement = Arrangement.spacedBy(UiSpace.row),
+        ) {
+            steps.forEachIndexed { index, step ->
+                Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+                    Surface(
+                        shape = RoundedCornerShape(UiSize.radiusSmall),
+                        color = hiCarColors.surface2,
+                        border = BorderStroke(UiSize.border, hiCarColors.border),
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        step,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

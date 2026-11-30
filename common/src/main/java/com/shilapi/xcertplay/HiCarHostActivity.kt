@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -88,6 +87,7 @@ import com.shilapi.xcertplay.ui.DiagnosticsActions
 import com.shilapi.xcertplay.ui.DiagnosticsSection
 import com.shilapi.xcertplay.ui.DiagnosticsUiState
 import com.shilapi.xcertplay.ui.PairingUiState
+import com.shilapi.xcertplay.ui.HiCarTheme
 import com.shilapi.xcertplay.ui.SessionScreen
 import com.shilapi.xcertplay.ui.SessionUiState
 import com.shilapi.xcertplay.ui.SetupScreen
@@ -233,6 +233,14 @@ class HiCarHostActivity : ComponentActivity() {
 
     /** The session overlay's log panel starts closed: the picture is the point of that screen. */
     private var sessionLogVisible by mutableStateOf(false)
+
+    /**
+     * The pane the settings page shows.
+     *
+     * Held here rather than in the page because the home page has a link straight into 诊断: the log
+     * is read when a connection fails, and that is exactly when the driver is on the home page.
+     */
+    private var settingsSection by mutableStateOf(SettingsSection.DISPLAY)
 
     /** The driver's "always show the overlay" preference; see [HiCarOverlaySettings]. */
     private var overlayAlwaysShow by mutableStateOf(false)
@@ -386,9 +394,8 @@ class HiCarHostActivity : ComponentActivity() {
         applyWindowMode()
         setContent {
             // A head unit is read at night as often as in daylight, and the session page is black
-            // already: the whole receiver follows that, including the pages the driver reads before
-            // a connection.
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            // already: both pages follow the system setting rather than a switch of our own.
+            HiCarTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Content()
                 }
@@ -562,12 +569,18 @@ class HiCarHostActivity : ComponentActivity() {
                     onSettings = { settingsOpen = true },
                     onToggle = ::toggle,
                     onOpenPermissions = ::openAppPermissionSettings,
+                    onOpenLog = {
+                        settingsSection = SettingsSection.DIAGNOSTICS
+                        settingsOpen = true
+                    },
                 )
             }
             // Drawn over the running picture rather than instead of it: the activity, its decoder
             // and the session all stay alive while the driver changes a setting.
             if (settingsOpen) {
                 HiCarSettingsScreen(
+                    section = settingsSection,
+                    onSection = { settingsSection = it },
                     windowMode = windowMode,
                     onWindowMode = ::selectWindowMode,
                     overlay = overlayAlwaysShow,

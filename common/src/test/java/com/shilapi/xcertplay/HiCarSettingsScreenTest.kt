@@ -30,35 +30,39 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [31], manifest = Config.NONE)
 class HiCarSettingsScreenTest {
     @Test
-    fun theSheetDrawsWithTheCurveOnAndOffAndTheOverlayEitherWay() {
+    fun everyPaneDrawsWithTheCurveOnAndOff() {
         for (enabled in listOf(true, false)) {
-            for (overlay in listOf(false, true)) {
+            for (section in SettingsSection.entries) {
                 assertTrue(
-                    "the sheet must compose with the curve ${if (enabled) "on" else "off"} " +
-                        "and the overlay ${if (overlay) "pinned" else "hidden"}",
-                    draws(enabled, overlay),
+                    "the ${section.name} pane must compose with the curve " +
+                        if (enabled) "on" else "off",
+                    draws(enabled, section),
                 )
             }
         }
     }
 
-    private fun draws(enabled: Boolean, overlay: Boolean): Boolean {
+    private fun draws(enabled: Boolean, section: SettingsSection): Boolean {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { Sheet(enabled, overlay) }
+            MaterialTheme(colorScheme = darkColorScheme()) { Sheet(enabled, section) }
         }
         ShadowLooper.idleMainLooper()
         return true
     }
 
     @Composable
-    private fun Sheet(curveEnabled: Boolean, overlay: Boolean) {
+    private fun Sheet(curveEnabled: Boolean, section: SettingsSection) {
         HiCarSettingsScreen(
+            // The loop above draws all seven panes, so one missing format string fails here rather
+            // than on the car.
+            section = section,
+            onSection = {},
             windowMode = HiCarWindowMode.FULLSCREEN,
             onWindowMode = {},
-            overlay = overlay,
+            overlay = curveEnabled,
             onOverlay = {},
-            edge = !overlay,
+            edge = !curveEnabled,
             onEdge = {},
             inSession = true,
             onReapplyDisplay = {},

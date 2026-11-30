@@ -1,5 +1,15 @@
 # Unreleased — HiCar only
 
+- **The UI from the v3 prototype is in the app.** Both surfaces now follow the unit's own light/dark
+  setting (`HiCarTheme`), with palettes drawn for a head unit rather than a phone: near-black rather
+  than black so the hairline borders do not glow, a deep primary so a filled button is not glare at
+  night, and no shadows anywhere — separation comes from a 1 dp border. The home page is two columns
+  with the code as the one thing that is big, a QR placeholder that does not make the page jump, the
+  three steps, and the log one link away instead of filling the lower half. The session page keeps a
+  32 dp pill, two icon buttons and one 44 dp strip, all on a 62% scrim. The settings page becomes a
+  200 dp rail of seven panes, with the speed curve's three sliders one tap deeper. Six icons are
+  hand-drawn vectors; `material-icons-extended` is several megabytes for six 18 dp glyphs.
+  Spacing is a 4/8/12/16/24 scale, and buttons are 12 dp corners rather than Material's pill.
 - **The log can be switched off completely.** 设置 › 诊断 now chooses one of three levels instead of
   flipping a switch: 关闭 / 常规 / 详细. `关闭` writes nothing at all — not to logcat, not to the
   panel, not to the export file — so a tuned unit pays zero for logging; the crash record is the one

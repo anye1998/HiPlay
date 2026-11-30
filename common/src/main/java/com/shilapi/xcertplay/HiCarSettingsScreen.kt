@@ -7,20 +7,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.shilapi.xcertplay.ui.Button
+import com.shilapi.xcertplay.ui.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,9 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.ui.HiCarCard
+import com.shilapi.xcertplay.ui.HiCarIcons
 import com.shilapi.xcertplay.ui.MonoLine
-import com.shilapi.xcertplay.ui.Section
+import com.shilapi.xcertplay.ui.SectionTitle
+import com.shilapi.xcertplay.ui.SegmentedRow
+import com.shilapi.xcertplay.ui.SettingRow
+import com.shilapi.xcertplay.ui.SettingSwitch
+import com.shilapi.xcertplay.ui.UiSize
+import com.shilapi.xcertplay.ui.hiCarColors
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
 import com.shilapi.xcertplay.hicar.HiCarFrameRateMode
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
@@ -52,24 +64,33 @@ import com.shilapi.xcertplay.ui.windowModeTitle
 import kotlin.math.roundToInt
 
 /**
- * The receiver's settings page.
+ * The receiver's settings page: a rail of seven panes, and the pane that is open.
  *
- * Two things make this page different from the CarPlay-era one it replaces:
+ * On a 1066×523 window the old single column was four screens of scrolling, and every visit meant
+ * scrolling past six sections to reach the seventh. A rail shows all seven at once; the pane is tall
+ * enough for one section, so the driver sees the whole of what they came for.
  *
- * 1. it is reachable **while the phone is connected** — the entry sits on the session overlay, and
- *    the page is drawn over the running picture instead of replacing the activity, so opening it
- *    does not drop the connection;
- * 2. every change is applied on the spot. The window mode re-lays out the picture around the bars,
- *    and the speed-volume values are pushed into the audio path of the session that is running.
+ * The page is still an **overlay inside the same activity** — never a second activity: that would
+ * pause this one and blank the `TextureView` the session is drawing into.
  *
- * The connection and diagnostic blocks are slots: they hold state (the pin, the log) that belongs to
- * the activity, and copying it here would mean two places to keep in step.
- *
- * Every word on screen comes from `res/values/strings.xml`; the numbers come from [UiSpace]. The
- * option names used to live on the enums themselves, which is why one of them reached the log.
+ * It stays stateless with respect to the receiver: values arrive as snapshots, changes leave through
+ * callbacks, and the connection and diagnostic blocks are slots because they carry state (the PIN,
+ * the log) that belongs to the activity.
  */
+enum class SettingsSection(val titleRes: Int) {
+    DISPLAY(R.string.section_display),
+    VIDEO(R.string.section_video),
+    AUDIO(R.string.section_audio),
+    KEYS(R.string.section_keys),
+    CONNECTION(R.string.section_connection),
+    DIAGNOSTICS(R.string.section_diagnostics),
+    ABOUT(R.string.section_about),
+}
+
 @Composable
 internal fun HiCarSettingsScreen(
+    section: SettingsSection,
+    onSection: (SettingsSection) -> Unit,
     windowMode: HiCarWindowMode,
     onWindowMode: (HiCarWindowMode) -> Unit,
     /** Whether the session page keeps its status pill and control bar on screen. */
@@ -97,138 +118,395 @@ internal fun HiCarSettingsScreen(
     connection: @Composable ColumnScope.() -> Unit,
     diagnostics: @Composable ColumnScope.() -> Unit,
 ) {
+    // Which pane the speed curve's three sliders are on. Kept here rather than in the activity: it
+    // is a place inside the page, not a fact about the receiver.
+    var audioDetail by remember { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = UiSpace.screen, vertical = UiSpace.block),
-            verticalArrangement = Arrangement.spacedBy(UiSpace.group),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
-                Button(onClick = onClose) { Text(stringResource(R.string.action_close)) }
-            }
-            Text(
-                stringResource(R.string.settings_intro),
-                style = MaterialTheme.typography.bodySmall,
+        Row(modifier = Modifier.fillMaxSize()) {
+            SettingsRail(
+                section = section,
+                onSection = { next ->
+                    audioDetail = false
+                    onSection(next)
+                },
+                onClose = onClose,
+                modifier = Modifier
+                    .width(UiSize.rail)
+                    .fillMaxHeight(),
             )
-
-            Section(stringResource(R.string.section_display))
-            for (mode in HiCarWindowMode.values()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onWindowMode(mode) }
-                        .padding(vertical = UiSpace.snug),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = windowMode == mode, onClick = { onWindowMode(mode) })
-                    Column {
-                        Text(windowModeTitle(mode), style = MaterialTheme.typography.bodyLarge)
-                        Text(windowModeDetail(mode), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            // The picture fills the window, so this switch is the only thing between the driver and
-            // a screen with no way to stop or change anything: the paragraph that explains the
-            // bottom edge belongs in the description, not in a callout of its own.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.switch_overlay_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.switch_overlay_detail), style = MaterialTheme.typography.bodySmall)
-                }
-                // Independent of the strip below: both are unit-level settings, changed before the
-                // phone connects, and a tuned unit may want neither.
-                Switch(checked = overlay, onCheckedChange = onOverlay)
-            }
-            // The second half of the same decision: a hidden overlay needs a door. When the overlay
-            // is pinned there is nothing to call out, so the strip is not the app's at all and the
-            // row says so instead of pretending the switch still matters.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.switch_edge_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.switch_edge_detail), style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = edge, onCheckedChange = onEdge)
-            }
-            // The one case the switches cannot prevent now that they are independent, said plainly
-            // instead of being enforced: nothing on the picture, so Back is the way out.
-            if (!overlay && !edge) {
-                Text(
-                    stringResource(R.string.switch_both_off_note),
-                    style = MaterialTheme.typography.bodySmall,
+            if (audioDetail) {
+                SpeedDetailPane(
+                    speed = speed,
+                    status = speedStatus,
+                    onChange = onSpeed,
+                    onBack = { audioDetail = false },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            } else {
+                Pane(
+                    section = section,
+                    windowMode = windowMode,
+                    onWindowMode = onWindowMode,
+                    overlay = overlay,
+                    onOverlay = onOverlay,
+                    edge = edge,
+                    onEdge = onEdge,
+                    inSession = inSession,
+                    onReapplyDisplay = onReapplyDisplay,
+                    speed = speed,
+                    onSpeed = onSpeed,
+                    speedStatus = speedStatus,
+                    onOpenSpeedDetail = { audioDetail = true },
+                    mediaKeys = mediaKeys,
+                    onMediaKeys = onMediaKeys,
+                    video = video,
+                    onVideo = onVideo,
+                    audio = audio,
+                    onAudio = onAudio,
+                    onPreviewMedia = onPreviewMedia,
+                    onPreviewNavigation = onPreviewNavigation,
+                    connection = connection,
+                    diagnostics = diagnostics,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
-            Text(
-                stringResource(R.string.settings_display_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                stringResource(R.string.settings_video_negotiation_help),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (inSession) {
-                Button(onClick = onReapplyDisplay) { Text(stringResource(R.string.action_reapply_display)) }
-                Text(
-                    stringResource(R.string.settings_reapply_warning),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-
-            Section(stringResource(R.string.section_video))
-            VideoQuality(video = video, onChange = onVideo)
-
-            Section(stringResource(R.string.section_audio))
-            SpeedVolume(speed = speed, status = speedStatus, onChange = onSpeed)
-            AudioChannels(audio = audio, onChange = onAudio, onPreviewMedia = onPreviewMedia, onPreviewNavigation = onPreviewNavigation)
-
-            Section(stringResource(R.string.section_keys))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.switch_media_keys_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.switch_media_keys_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(checked = mediaKeys, onCheckedChange = onMediaKeys)
-            }
-            Text(
-                stringResource(R.string.switch_media_keys_note),
-                style = MaterialTheme.typography.bodySmall,
-            )
-
-            Section(stringResource(R.string.section_connection))
-            connection()
-
-            Section(stringResource(R.string.section_diagnostics))
-            diagnostics()
-
-            Section(stringResource(R.string.section_about))
-            Text(
-                stringResource(R.string.about_body),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Box(Modifier.height(UiSpace.block))
         }
     }
+}
+
+/** The seven sections, plus the way out at the bottom. */
+@Composable
+private fun SettingsRail(
+    section: SettingsSection,
+    onSection: (SettingsSection) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(UiSpace.block),
+        verticalArrangement = Arrangement.spacedBy(UiSpace.snug),
+    ) {
+        Text(
+            stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(horizontal = UiSpace.tight, vertical = UiSpace.row),
+        )
+        for (item in SettingsSection.entries) {
+            val selected = item == section
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSection(item) }
+                    .background(
+                        if (selected) hiCarColors.weak else Color.Transparent,
+                        androidx.compose.foundation.shape.RoundedCornerShape(UiSize.radiusSmall),
+                    )
+                    .padding(horizontal = UiSpace.tight, vertical = UiSpace.tight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(item.titleRes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (selected) hiCarColors.primaryLine else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Box(modifier = Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClose)
+                .padding(horizontal = UiSpace.tight, vertical = UiSpace.tight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(UiSpace.row),
+        ) {
+            Icon(
+                HiCarIcons.back,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.height(18.dp),
+            )
+            Text(
+                stringResource(R.string.action_close),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The pane: a heading, then the section itself, scrolled if it does not fit. */
+@Composable
+private fun Pane(
+    section: SettingsSection,
+    windowMode: HiCarWindowMode,
+    onWindowMode: (HiCarWindowMode) -> Unit,
+    overlay: Boolean,
+    onOverlay: (Boolean) -> Unit,
+    edge: Boolean,
+    onEdge: (Boolean) -> Unit,
+    inSession: Boolean,
+    onReapplyDisplay: () -> Unit,
+    speed: HiCarSpeedVolumeSettings,
+    onSpeed: (HiCarSpeedVolumeSettings) -> Unit,
+    speedStatus: HiCarSpeedStatus,
+    onOpenSpeedDetail: () -> Unit,
+    mediaKeys: Boolean,
+    onMediaKeys: (Boolean) -> Unit,
+    video: HiCarVideoSettings,
+    onVideo: (HiCarVideoSettings) -> Unit,
+    audio: HiCarAudioSettings,
+    onAudio: (HiCarAudioSettings) -> Unit,
+    onPreviewMedia: () -> Unit,
+    onPreviewNavigation: () -> Unit,
+    connection: @Composable ColumnScope.() -> Unit,
+    diagnostics: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = UiSpace.screen, vertical = UiSpace.block),
+        verticalArrangement = Arrangement.spacedBy(UiSpace.group),
+    ) {
+        Text(stringResource(section.titleRes), style = MaterialTheme.typography.headlineSmall)
+        when (section) {
+            SettingsSection.DISPLAY -> DisplayPane(
+                windowMode = windowMode,
+                onWindowMode = onWindowMode,
+                overlay = overlay,
+                onOverlay = onOverlay,
+                edge = edge,
+                onEdge = onEdge,
+                inSession = inSession,
+                onReapplyDisplay = onReapplyDisplay,
+            )
+
+            SettingsSection.VIDEO -> VideoPane(video = video, onChange = onVideo)
+            SettingsSection.AUDIO -> AudioPane(
+                speed = speed,
+                status = speedStatus,
+                onSpeed = onSpeed,
+                audio = audio,
+                onAudio = onAudio,
+                onPreviewMedia = onPreviewMedia,
+                onPreviewNavigation = onPreviewNavigation,
+                onOpenDetail = onOpenSpeedDetail,
+            )
+
+            SettingsSection.KEYS -> {
+                SettingSwitch(
+                    title = stringResource(R.string.switch_media_keys_title),
+                    detail = stringResource(R.string.switch_media_keys_detail),
+                    checked = mediaKeys,
+                    onChange = onMediaKeys,
+                )
+                Text(
+                    stringResource(R.string.switch_media_keys_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsSection.CONNECTION -> connection()
+            SettingsSection.DIAGNOSTICS -> diagnostics()
+            SettingsSection.ABOUT -> Text(
+                stringResource(R.string.about_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Where the picture sits, and what is drawn over it while a phone is connected. */
+@Composable
+private fun DisplayPane(
+    windowMode: HiCarWindowMode,
+    onWindowMode: (HiCarWindowMode) -> Unit,
+    overlay: Boolean,
+    onOverlay: (Boolean) -> Unit,
+    edge: Boolean,
+    onEdge: (Boolean) -> Unit,
+    inSession: Boolean,
+    onReapplyDisplay: () -> Unit,
+) {
+    SegmentedRow(
+        options = HiCarWindowMode.entries.map { it to windowModeTitle(it) },
+        selected = windowMode,
+        onSelect = onWindowMode,
+    )
+    Text(
+        windowModeDetail(windowMode),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    HiCarCard(padding = 0.dp) {
+        SettingSwitch(
+            title = stringResource(R.string.switch_overlay_title),
+            detail = stringResource(R.string.switch_overlay_detail),
+            checked = overlay,
+            onChange = onOverlay,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(UiSize.border)
+                .background(hiCarColors.border),
+        )
+        SettingSwitch(
+            title = stringResource(R.string.switch_edge_title),
+            detail = stringResource(R.string.switch_edge_detail),
+            checked = edge,
+            onChange = onEdge,
+        )
+        if (!overlay && !edge) {
+            Text(
+                stringResource(R.string.switch_both_off_note),
+                modifier = Modifier.padding(horizontal = UiSpace.group, vertical = UiSpace.row),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    Text(
+        stringResource(R.string.settings_display_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.settings_video_negotiation_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (inSession) {
+        Button(onClick = onReapplyDisplay) { Text(stringResource(R.string.action_reapply_display)) }
+        Text(
+            stringResource(R.string.settings_reapply_warning),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The speed curve at a glance, with the sliders one tap away. */
+@Composable
+private fun AudioPane(
+    speed: HiCarSpeedVolumeSettings,
+    status: HiCarSpeedStatus,
+    onSpeed: (HiCarSpeedVolumeSettings) -> Unit,
+    audio: HiCarAudioSettings,
+    onAudio: (HiCarAudioSettings) -> Unit,
+    onPreviewMedia: () -> Unit,
+    onPreviewNavigation: () -> Unit,
+    onOpenDetail: () -> Unit,
+) {
+    SettingSwitch(
+        title = stringResource(R.string.switch_speed_volume_title),
+        detail = stringResource(R.string.switch_speed_volume_detail),
+        checked = speed.enabled,
+        onChange = { onSpeed(speed.copy(enabled = it)) },
+    )
+    HiCarCard {
+        SettingRow(
+            title = stringResource(R.string.speed_curve_title),
+            detail = stringResource(
+                R.string.speed_curve_summary,
+                speed.startKmh.roundToInt(),
+                speed.fullKmh.roundToInt(),
+                speed.maxGainDb.roundToInt(),
+            ),
+        ) {
+            TextButton(onClick = onOpenDetail) { Text(stringResource(R.string.action_detail_settings)) }
+        }
+        MonoLine(
+            stringResource(
+                R.string.speed_now,
+                status.speedKmh,
+                speedSourceShort(status.source),
+                status.gainDb,
+            ),
+        )
+    }
+    SectionTitle(stringResource(R.string.label_audio_channels))
+    AudioChannels(
+        audio = audio,
+        onChange = onAudio,
+        onPreviewMedia = onPreviewMedia,
+        onPreviewNavigation = onPreviewNavigation,
+    )
+}
+
+/** The three sliders, the source and the two gain switches: the page behind 详细设置. */
+@Composable
+private fun SpeedDetailPane(
+    speed: HiCarSpeedVolumeSettings,
+    status: HiCarSpeedStatus,
+    onChange: (HiCarSpeedVolumeSettings) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = UiSpace.screen, vertical = UiSpace.block),
+        verticalArrangement = Arrangement.spacedBy(UiSpace.group),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    HiCarIcons.back,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(stringResource(R.string.speed_detail_title), style = MaterialTheme.typography.headlineSmall)
+        }
+        SpeedVolume(speed = speed, status = status, onChange = onChange)
+    }
+}
+
+/** Sharpness, frame rate and interface size, each a single row of choices. */
+@Composable
+private fun VideoPane(video: HiCarVideoSettings, onChange: (HiCarVideoSettings) -> Unit) {
+    SectionTitle(stringResource(R.string.label_video_quality))
+    SegmentedRow(
+        options = HiCarVideoQuality.entries.map { it to videoQualityTitle(it) },
+        selected = video.quality,
+        onSelect = { onChange(video.copy(quality = it)) },
+    )
+    Text(
+        videoQualityDetail(video.quality),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SectionTitle(stringResource(R.string.label_frame_rate))
+    SegmentedRow(
+        options = HiCarFrameRateMode.entries.map { it to frameRateTitle(it) },
+        selected = video.frameRate,
+        onSelect = { onChange(video.copy(frameRate = it)) },
+    )
+    Text(
+        frameRateDetail(video.frameRate),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SectionTitle(stringResource(R.string.label_interface_scale))
+    SegmentedRow(
+        options = HiCarVideoSettingsStore.INTERFACE_SCALES.map { it to interfaceScaleTitle(it) },
+        selected = video.interfaceScale,
+        onSelect = { onChange(video.copy(interfaceScale = it)) },
+    )
+    Text(
+        interfaceScaleDetail(video.interfaceScale),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.settings_video_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
