@@ -138,8 +138,6 @@
     background:transparent;color:var(--text);font-size:14.5px;font-family:inherit;cursor:pointer}
   .logbox{font-size:12.5px;line-height:20px;color:var(--text2)}
   .detail{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
-  .info{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:10px;
-    background:var(--weak);color:var(--primary-line);font-size:13px;line-height:19px}
   .slider{width:100%;accent-color:var(--primary-line);height:22px;margin:6px 0 0}
   .slabel{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
   .sval{font-size:14px;font-weight:650}
@@ -362,10 +360,14 @@ function paneBody() {
         both: '两条系统栏都保留，画面区域相应缩小。'
       })}
       <div class="card" style="margin-top:6px">
-        ${switchRow('overlay','投屏时显示状态与控制条','关闭时画面全屏无遮挡；开启后状态胶囊与控制条常显。')}
-        <div style="padding:0 16px 12px">
-          <div class="info"><b style="flex:none">?</b>
-            <div>关闭后点<b>屏幕最底部边缘</b>（28 dp）唤出浮层，再点一次收起。这一条不转发给手机。</div></div>
+        <div class="row">
+          <div style="flex:1">
+            <div class="t">投屏时显示状态与控制条</div>
+            <div class="d">关闭时画面全屏无遮挡；开启后状态胶囊与控制条常显。</div>
+            <div class="d">关闭后：点一下<b>屏幕底部边缘</b>唤出，再点一次收起
+              （最下方 <span class="mono">28 dp</span> 不转发给手机）。</div>
+          </div>
+          <button class="switch ${S.overlay ? '' : 'off'}" data-act="flip" data-key="overlay"></button>
         </div>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px">
