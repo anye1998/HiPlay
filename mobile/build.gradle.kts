@@ -17,8 +17,8 @@ android {
         applicationId = "com.anye1998.hiplay"
         minSdk = 24
         targetSdk = 37
-        versionCode = 55
-        versionName = "0.2.36"
+        versionCode = 56
+        versionName = "0.2.37"
 
     }
 

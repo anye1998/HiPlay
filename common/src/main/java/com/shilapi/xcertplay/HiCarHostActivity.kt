@@ -266,12 +266,12 @@ class HiCarHostActivity : ComponentActivity() {
     private var mediaKeysEnabled by mutableStateOf(true)
 
     /**
-     * Whether every protocol message is recorded; off by default.
+     * How much is recorded, including nothing at all; [HiCarLogLevel.NORMAL] unless changed.
      *
      * Read on every line, so it is a field rather than a preference lookup: at the detailed level a
      * session can produce hundreds of lines a second, and the check must not cost a disk read.
      */
-    private var detailedLog by mutableStateOf(false)
+    private var logLevel by mutableStateOf(HiCarLogLevel.NORMAL)
 
     /** The last line written, so the same line twice in a row is not recorded twice. */
     private var lastLogged: String? = null
@@ -370,7 +370,7 @@ class HiCarHostActivity : ComponentActivity() {
         redialEnabled = HiCarReconnectSettings.enabled(this)
         restoreWifiEnabled = HiCarWifiSettings.restoreEnabled(this)
         speedSettings = HiCarSpeedVolumeSettings.load(this)
-        detailedLog = HiCarLogSettings.detailed(this)
+        logLevel = HiCarLogSettings.level(this)
         // Two independent switches, both set before the phone connects; nothing is derived from the
         // other, so the driver can end up with neither.
         overlayAlwaysShow = HiCarOverlaySettings.alwaysShow(this)
@@ -666,7 +666,7 @@ class HiCarHostActivity : ComponentActivity() {
     )
 
     private fun diagnosticsUi(): DiagnosticsUiState = DiagnosticsUiState(
-        detailedLog = detailedLog,
+        logLevel = logLevel,
         probing = probing,
         exporting = exporting,
         canShare = exportUri != null,
@@ -675,12 +675,20 @@ class HiCarHostActivity : ComponentActivity() {
     )
 
     private fun diagnosticsActions(): DiagnosticsActions = DiagnosticsActions(
-        onDetailedLog = { enabled ->
-            detailedLog = enabled
-            HiCarLogSettings.save(this, enabled)
-            // The line itself is written after the switch moves, so a detailed run starts with the
-            // note that explains why the log suddenly grew.
-            appendLog("log: ${if (enabled) "detailed (every protocol message)" else "normal (state changes only)"}")
+        onLogLevel = { next ->
+            if (next == HiCarLogLevel.OFF) {
+                // Written while the old level is still in force, so the file ends with the reason it
+                // stops there instead of just trailing off.
+                appendLog("log: off — nothing more will be recorded")
+                logLevel = next
+            } else {
+                logLevel = next
+                appendLog(
+                    "log: ${next.stored}" +
+                        if (next == HiCarLogLevel.DETAILED) " (every protocol message)" else " (state changes only)",
+                )
+            }
+            HiCarLogSettings.saveLevel(this, next)
         },
         onCryptoSelfTest = ::cryptoSelfTest,
         onDeviceAudit = ::showAudit,
@@ -1676,7 +1684,7 @@ class HiCarHostActivity : ComponentActivity() {
         // Dropped before it costs anything: at the normal level the per-message traffic never reaches
         // logcat, the two lists, or the snapshot that repaints a page reading them. See
         // `HiCarLogPolicy` for which lines those are and why.
-        if (!HiCarLogPolicy.keeps(line, detailedLog, lastLogged)) return
+        if (!HiCarLogPolicy.keeps(line, logLevel, lastLogged)) return
         lastLogged = line
         // Mirrored into logcat: on a head unit with adb, `adb logcat -s HiCar` shows the same lines
         // live, and the export file is no longer the only way to read a failed attempt. The tag is

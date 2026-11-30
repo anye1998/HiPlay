@@ -179,7 +179,7 @@
 
   <div class="hint">
     <b>可以点：</b><kbd>开始</kbd>/<kbd>停止无线</kbd>、右上<kbd>齿轮</kbd>、设置左栏七项；
-    声音→<kbd>详细设置</kbd>进二级页；诊断→<kbd>记录详细日志</kbd>默认关；
+    声音→<kbd>详细设置</kbd>进二级页；诊断→<kbd>日志记录</kbd>三档（默认常规，可完全关闭）；
     投屏页浮层默认关，<b>点屏幕底部边缘</b>唤出。切换上面的「窗口」看三种系统栏下的排版。
   </div>
 </div>
@@ -189,7 +189,7 @@ const S = {
   theme: 'dark', window: 'full',
   screen: 'setup', running: false, session: false,
   settings: false, section: 'display', sub: false,
-  peek: false, overlay: false, edge: true, detailedLog: false,
+  peek: false, overlay: false, edge: true, logLevel: 'normal',
   windowMode: 'fullscreen', scale: 'standard',
   quality: 'balanced', rate: 'display', mic: false,
   speedVolume: true, mediaKeys: true,
@@ -458,25 +458,27 @@ function paneBody() {
       </div>`;
 
     case 'diagnostics': return `
-      <div class="card">
-        <div class="row">
-          <div style="flex:1"><div class="t" style="font-size:15px">记录详细日志</div>
-            <div class="d">关闭时只记状态变化、握手与错误（默认）。开启后连每一条协议消息都记，
-              文件更大、写入更频繁，排查完请关掉。</div></div>
-          <button class="switch ${S.detailedLog ? '' : 'off'}" data-act="flip" data-key="detailedLog"></button>
-        </div>
+      <div class="lbl" style="margin-bottom:6px">日 志 记 录</div>
+      <div class="chips">
+        ${[['off','关闭'],['normal','常规'],['detailed','详细']].map(([v,l]) =>
+          `<button class="${S.logLevel===v ? 'on' : ''}" data-act="pick" data-key="logLevel" data-val="${v}">${l}</button>`).join('')}
       </div>
+      <div class="d" style="margin-top:8px">${{
+        off: '完全不记录：日志面板、导出文件和 logcat 都是空的，只有崩溃记录仍会保存。',
+        normal: '只记状态变化、握手和错误（默认），每条协议消息都不记。',
+        detailed: '另记每一条协议消息；写入更频繁，排查完建议改回常规。'
+      }[S.logLevel]}</div>
       <div class="btnrow" style="margin-top:12px">
         <button>加密自检</button><button>设备体检</button><button>root 探针</button>
       </div>
       <div class="btnrow" style="margin-top:10px"><button>导出日志</button><button>嗅探 0xFDEE</button></div>
       <div class="rule" style="margin:14px 0"></div>
-      <div class="lbl" style="margin-bottom:6px">运 行 日 志 （${S.detailedLog ? '详 细' : '常 规'} · 最近 ${S.log.length} 行）</div>
+      <div class="lbl" style="margin-bottom:6px">运 行 日 志 （${S.logLevel === 'off' ? '关 闭' : S.logLevel === 'detailed' ? '详 细' : '常 规'} · 最近 ${S.log.length} 行）</div>
       <div class="logbox mono">${S.log.slice(-10).map(esc).join('<br>')}</div>`;
 
     case 'about': return `
       <div class="card" style="padding:14px 16px">
-        <div class="t">HiCar 接收端 0.2.32（51）</div>
+        <div class="t">HiCar 接收端 0.2.37（56）</div>
         <div class="d">把手机上的 HiCar 接到这块车机屏：无线走蓝牙广播 + 5 GHz 接入点，有线走 USB 网卡 + VPN。</div>
       </div>
       <div class="d" style="margin-top:14px;line-height:21px">
@@ -697,7 +699,7 @@ fit();
   if (q.get('sub') === '1') S.sub = true;
   if (q.get('overlay') === '1') S.overlay = true;
   if (q.get('peek') === '1') S.peek = true;
-  if (q.get('dense') === '1') S.detailedLog = true;
+  if (q.get('dense') === '1') S.logLevel = 'detailed';
   if (S.running || S.session || S.settings) seedRunning();
 })();
 render();

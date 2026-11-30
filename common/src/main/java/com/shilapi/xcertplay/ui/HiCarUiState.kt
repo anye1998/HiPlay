@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay.ui
 
+import com.shilapi.xcertplay.HiCarLogLevel
+
 /**
  * What a page draws, and what pressing something there means.
  *
@@ -117,8 +119,8 @@ class ConnectionActions(
 
 /** The probes and the log, which is what a driver is asked for when a connection fails. */
 data class DiagnosticsUiState(
-    /** Whether every protocol message is recorded; off by default, see `HiCarLogPolicy`. */
-    val detailedLog: Boolean = false,
+    /** How much is recorded, including not at all; see `HiCarLogPolicy`. */
+    val logLevel: HiCarLogLevel = HiCarLogLevel.NORMAL,
     val probing: Boolean = false,
     val exporting: Boolean = false,
     /** Share is offered only once there is a file; a permanently grey button reads as broken. */
@@ -128,7 +130,7 @@ data class DiagnosticsUiState(
 )
 
 class DiagnosticsActions(
-    val onDetailedLog: (Boolean) -> Unit = {},
+    val onLogLevel: (HiCarLogLevel) -> Unit = {},
     val onCryptoSelfTest: () -> Unit = {},
     val onDeviceAudit: () -> Unit = {},
     val onRootProbe: () -> Unit = {},

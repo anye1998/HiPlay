@@ -1,5 +1,12 @@
 # Unreleased — HiCar only
 
+- **The log can be switched off completely.** 设置 › 诊断 now chooses one of three levels instead of
+  flipping a switch: 关闭 / 常规 / 详细. `关闭` writes nothing at all — not to logcat, not to the
+  panel, not to the export file — so a tuned unit pays zero for logging; the crash record is the one
+  thing still kept, because it is what explains a startup loop. `HiCarLogLevel` replaces the old
+  boolean, the choice is stored as `hicar-log/level`, and an install that only knew the old
+  `detailed` key keeps its setting instead of being reset. The line announcing `关闭` is written
+  while the previous level is still in force, so the file ends with the reason it stops there.
 - **The two overlay switches are independent again.** 0.2.35 tied them together — closing the bottom
   edge forced the overlay on, and the overlay switch greyed out — so that a session could never run
   with no controls. That guard was wrong for how the unit is used: both switches describe the unit
