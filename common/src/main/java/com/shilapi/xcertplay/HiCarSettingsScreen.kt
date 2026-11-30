@@ -75,6 +75,9 @@ internal fun HiCarSettingsScreen(
     /** Whether the session page keeps its status pill and control bar on screen. */
     overlay: Boolean,
     onOverlay: (Boolean) -> Unit,
+    /** Whether the hidden overlay's bottom strip may be borrowed from the phone. */
+    edge: Boolean,
+    onEdge: (Boolean) -> Unit,
     /** Whether a session is running, which decides if re-encoding can be offered at all. */
     inSession: Boolean,
     onReapplyDisplay: () -> Unit,
@@ -141,9 +144,30 @@ internal fun HiCarSettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.switch_overlay_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.switch_overlay_detail), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(
+                            if (edge) R.string.switch_overlay_detail else R.string.switch_overlay_note_no_edge,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                Switch(checked = overlay, onCheckedChange = onOverlay)
+                // Hiding the overlay is only offered while there is a door to call it back: with the
+                // strip closed, "off" would be a running session with no controls.
+                Switch(checked = overlay, onCheckedChange = onOverlay, enabled = edge)
+            }
+            // The second half of the same decision: a hidden overlay needs a door. When the overlay
+            // is pinned there is nothing to call out, so the strip is not the app's at all and the
+            // row says so instead of pretending the switch still matters.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.switch_edge_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.switch_edge_detail), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = edge, onCheckedChange = onEdge)
             }
             Text(
                 stringResource(R.string.settings_display_help),

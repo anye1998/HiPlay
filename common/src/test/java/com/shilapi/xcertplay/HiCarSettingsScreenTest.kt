@@ -58,6 +58,8 @@ class HiCarSettingsScreenTest {
             onWindowMode = {},
             overlay = overlay,
             onOverlay = {},
+            edge = !overlay,
+            onEdge = {},
             inSession = true,
             onReapplyDisplay = {},
             speed = HiCarSpeedVolumeSettings(enabled = curveEnabled),

@@ -234,11 +234,17 @@ class HiCarHostActivity : ComponentActivity() {
     /** The session overlay's log panel starts closed: the picture is the point of that screen. */
     private var sessionLogVisible by mutableStateOf(false)
 
+    /** The driver's "always show the overlay" preference; see [HiCarOverlaySettings]. */
+    private var overlayAlwaysShow by mutableStateOf(false)
+
+    /** Whether the bottom strip may be borrowed from the phone to call a hidden overlay out. */
+    private var overlayEdge by mutableStateOf(true)
+
     /**
      * Whether the session page keeps its status pill and control bar on screen.
      *
-     * Off by default: the picture fills the window, so the overlay always covers phone content. See
-     * [HiCarOverlaySettings] for the preference and [HiCarOverlayEdge] for the way back in.
+     * Derived, never assigned from a preference directly: [HiCarOverlayPolicy] ties the two switches
+     * together so a hidden overlay cannot exist without a way back in.
      */
     private var overlayPinned by mutableStateOf(false)
 
@@ -373,7 +379,9 @@ class HiCarHostActivity : ComponentActivity() {
         restoreWifiEnabled = HiCarWifiSettings.restoreEnabled(this)
         speedSettings = HiCarSpeedVolumeSettings.load(this)
         detailedLog = HiCarLogSettings.detailed(this)
-        overlayPinned = HiCarOverlaySettings.alwaysShow(this)
+        overlayAlwaysShow = HiCarOverlaySettings.alwaysShow(this)
+        overlayEdge = HiCarOverlaySettings.edgeEnabled(this)
+        syncOverlay()
         // The "HiCar 设置" launcher icon exists so the driver can change a setting without hunting
         // for the small entry on the session overlay. It is the same activity, so arriving this way
         // only means "start with the settings page open".
@@ -569,8 +577,10 @@ class HiCarHostActivity : ComponentActivity() {
                 HiCarSettingsScreen(
                     windowMode = windowMode,
                     onWindowMode = ::selectWindowMode,
-                    overlay = overlayPinned,
+                    overlay = overlayAlwaysShow,
                     onOverlay = ::applyOverlaySetting,
+                    edge = overlayEdge,
+                    onEdge = ::applyEdgeSetting,
                     inSession = inSession,
                     onReapplyDisplay = ::reapplyDisplay,
                     speed = speedSettings,
@@ -1383,7 +1393,7 @@ class HiCarHostActivity : ComponentActivity() {
         // With the overlay hidden the driver has no button at all, so the bottom strip is the app's:
         // a tap there calls the overlay out instead of reaching the phone. It covers the phone's own
         // gesture area, which is precisely why it is withheld rather than passed through.
-        if (!overlayPinned && handleEdgeGesture(view, event, height)) return true
+        if (overlayEdge && !overlayPinned && handleEdgeGesture(view, event, height)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val point = touchPoint(active, event, 0, width, height) ?: return false
@@ -1637,15 +1647,47 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     /** Persists the wheel switch and applies it immediately, session included. */
+    /**
+     * Re-derives the pinned overlay from the two preferences.
+     *
+     * A pinned overlay is always there, so a stale "tapped out" flag must not leave the temporary
+     * reminder on a page that is no longer temporary.
+     */
+    private fun syncOverlay() {
+        overlayPinned = HiCarOverlayPolicy.pinned(overlayAlwaysShow, overlayEdge)
+        if (overlayPinned) overlayPeeked = false
+    }
+
     private fun applyOverlaySetting(enabled: Boolean) {
-        overlayPinned = enabled
+        overlayAlwaysShow = enabled
         HiCarOverlaySettings.save(this, enabled)
-        // A pinned overlay is always there, so a stale "tapped out" flag must not leave the
-        // temporary reminder on a page that is no longer temporary.
-        overlayPeeked = false
+        syncOverlay()
         appendLog(
-            "overlay: ${if (enabled) "always shown" else "hidden; the bottom edge calls it out"}",
+            "overlay: ${if (overlayPinned) "always shown" else "hidden; the bottom edge calls it out"}",
         )
+    }
+
+    /**
+     * Closing the strip while the overlay is hidden would leave Stop and 设置 unreachable, so the
+     * overlay is pinned instead — and that is written down, or the next start would rebuild the
+     * forbidden state from the preferences.
+     */
+    private fun applyEdgeSetting(enabled: Boolean) {
+        overlayEdge = enabled
+        HiCarOverlaySettings.saveEdge(this, enabled)
+        if (!enabled && !overlayAlwaysShow) {
+            overlayAlwaysShow = true
+            HiCarOverlaySettings.save(this, true)
+            appendLog(
+                "overlay: the bottom edge is off, so the overlay stays shown — " +
+                    "hiding it would leave no way to stop",
+            )
+        } else {
+            appendLog(
+                "overlay: the bottom edge ${if (enabled) "calls the overlay out" else "is left to the phone"}",
+            )
+        }
+        syncOverlay()
     }
 
     private fun applyMediaKeysSetting(enabled: Boolean) {

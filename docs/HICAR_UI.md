@@ -299,12 +299,27 @@ display: offering 1920×942 at 288 dpi (panel 1920×1080 @ 240 dpi logical 1600�
 
 | 位置 | 内容 |
 | --- | --- |
-| `HiCarOverlaySettings` | 偏好 `hicar-overlay/always_show`，**默认 false**；设置页开关直接写它 |
+| `HiCarOverlaySettings` | 两个偏好：`always_show`（**默认 false**）与 `edge`（**默认 true**） |
 | `HiCarOverlayEdge` | `HEIGHT_DP = 28`、`stripPx(density, height)`、`hits(y, height, strip)`，纯 Kotlin，可单测 |
-| 设置 › 显示 | 「投屏时显示状态与控制条」开关，说明里写清默认关、点画面最底部边缘唤出、28 dp 不转发 |
+| 设置 › 显示 | 两个开关：「投屏时显示状态与控制条」「从画面最底部边缘唤出」 |
 | `SessionScreen` | `controlsVisible` 为假时只画画面；`controlsPinned` 为假时多一行「临时唤出 · 点画面最底部边缘收起」 |
-| `videoTouch()` | 开关关闭时，落在最底部 28 dp 的手势由本应用接管：抬起时切换临时浮层，**整段手势都不转发** |
+| `videoTouch()` | 两个条件都满足（浮层未常显、边缘已开启）时，落在最底部 28 dp 的手势由本应用接管：抬起时切换临时浮层，**整段手势都不转发** |
 | `stopReceiver()` | 清掉临时浮层与边缘手势状态，下一次会话从设置值开始 |
+
+### 两个开关不能各自独立
+
+| `always_show` | `edge` | 结果 |
+| --- | --- | --- |
+| false（默认） | true（默认） | 浮层隐藏，边缘唤出 |
+| true | true | 浮层常显，边缘不生效 |
+| true | false | 浮层常显，全部触摸都给手机 |
+| false | false | **禁止**：没有入口，运行中的会话将无法停止 |
+
+最后一行由 `HiCarOverlayPolicy.pinned(alwaysShow, edgeEnabled)` 一处决定，并在关掉边缘唤出时自动把
+`always_show` 写成 true —— 否则下次启动会从偏好里重新拼出这个禁止状态。界面上与之对应：
+
+- 边缘唤出关掉后，「显示状态与控制条」那个开关**变灰不可关**，说明改成「浮层只能常显——否则没有入口」；
+- 「从画面最底部边缘唤出」始终可以操作，所以不存在两个开关同时变灰、卡死的状态。
 
 三个细节，都是有意为之：
 

@@ -1,5 +1,13 @@
 # Unreleased — HiCar only
 
+- **The bottom-edge call-out has its own switch.** `设置 › 显示 › 从画面最底部边缘唤出`
+  (`HiCarOverlaySettings.edge`, on by default) decides whether the window's bottom 28 dp is borrowed
+  from the phone to show a hidden overlay. Closing it returns that strip to the phone, which is what
+  a driver who needs the phone's own gesture area there would want — but it also removes the only way
+  back to a hidden overlay, so `HiCarOverlayPolicy` ties the two switches together: with the strip
+  closed the overlay cannot be hidden, and the overlay switch greys out with a line saying why.
+  Turning the strip off while the overlay was hidden pins it and records that in the preference, so a
+  restart cannot rebuild a session with no controls.
 - **The session overlay is a setting, defaulting to off.** `设置 › 显示 › 投屏时显示状态与控制条`
   writes `HiCarOverlaySettings` (preference, false unless asked). With it off the connected page draws
   the picture and nothing else — the picture fills the window on this unit, so every overlay pixel

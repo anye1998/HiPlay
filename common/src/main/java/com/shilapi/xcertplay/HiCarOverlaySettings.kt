@@ -16,6 +16,7 @@ import android.content.Context
 object HiCarOverlaySettings {
     private const val PREFERENCES = "hicar-overlay"
     private const val KEY_ALWAYS_SHOW = "always_show"
+    private const val KEY_EDGE = "edge"
 
     /** False unless the driver asked for it; see the class comment for why that is the default. */
     fun alwaysShow(context: Context): Boolean =
@@ -28,6 +29,39 @@ object HiCarOverlaySettings {
             .putBoolean(KEY_ALWAYS_SHOW, alwaysShow)
             .apply()
     }
+
+    /**
+     * Whether the bottom strip may be borrowed to call a hidden overlay out.
+     *
+     * True by default: it is the only door to Stop and 设置 once the overlay is hidden, and taking a
+     * strip of the phone's own gesture area away is the price of that door. A driver who would
+     * rather keep every pixel for the phone can close it — [HiCarOverlayPolicy] then keeps the
+     * overlay on screen instead, because "hidden with no way in" is not a state to offer.
+     */
+    fun edgeEnabled(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EDGE, true)
+
+    fun saveEdge(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_EDGE, enabled)
+            .apply()
+    }
+}
+
+/**
+ * What the two overlay switches add up to.
+ *
+ * They cannot be chosen independently: the bottom strip is the only way to reach Stop and 设置 once
+ * the overlay is hidden, so an overlay that is hidden while the strip belongs to the phone would
+ * leave a running session with no controls at all. Keeping the rule here — rather than in each
+ * callback — is what stops the two preferences from drifting into that state after a reinstall, an
+ * import, or a setting written by an older build.
+ */
+object HiCarOverlayPolicy {
+    /** Whether the overlay is drawn for the whole session. */
+    fun pinned(alwaysShow: Boolean, edgeEnabled: Boolean): Boolean = alwaysShow || !edgeEnabled
 }
 
 /**
