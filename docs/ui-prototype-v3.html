@@ -365,22 +365,19 @@ function paneBody() {
           <div style="flex:1">
             <div class="t">投屏时显示状态与控制条</div>
             <div class="d">关闭时画面全屏无遮挡（默认）。开启后状态胶囊与控制条常显。</div>
-            <div class="d">${S.edge
-              ? '关闭后：点一下<b>画面最底部边缘</b>唤出，再点一次收起；最下方 <span class="mono">28 dp</span> 不转发给手机。'
-              : '从底部边缘唤出已关闭，浮层只能常显——否则没有入口。'}</div>
           </div>
-          <button class="switch ${S.overlay ? '' : 'off'}" data-act="flip" data-key="overlay"
-            ${S.edge ? '' : 'disabled'}></button>
+          <button class="switch ${S.overlay ? '' : 'off'}" data-act="flip" data-key="overlay"></button>
         </div>
         <div class="row" style="border-top:1px solid var(--border)">
           <div style="flex:1">
             <div class="t">从画面最底部边缘唤出</div>
-            <div class="d">开启时借用那条边缘（最下方 28 dp）：点一下浮层出现，再点一次收起。
-              关闭后整条还给手机，但浮层必须常显——否则没有入口。</div>
+            <div class="d">开启时借用那条边缘（最下方 28 dp）：点一下状态与控制条出现，再点一次收起；
+              这条边缘就不再转发给手机。关闭后整条还给手机。</div>
           </div>
           <button class="switch ${S.edge ? '' : 'off'}" data-act="flip" data-key="edge"></button>
         </div>
       </div>
+      ${!S.overlay && !S.edge ? `<div class="d" style="margin-top:4px">两个都关闭时，投屏画面没有任何按钮：按返回键退出投屏，接收端会一并结束。建议在手机连上之前把这两项调好。</div>` : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px">
         <div style="font-size:16px">界面大小</div>
         <div class="chips">
@@ -616,11 +613,10 @@ document.getElementById('screen').addEventListener('click', function (e) {
   if (act === 'peek') S.peek = !S.peek;
   if (act === 'flip') {
     const key = el.dataset.key;
-    if (key === 'overlay' && !S.edge) return;         // disabled while the strip is closed
     S[key] = !S[key];
     if (key === 'overlay') S.peek = false;
-    // Same invariant as HiCarOverlayPolicy: no hidden overlay without a door.
-    if (key === 'edge' && !S.edge) S.overlay = true;
+    // Independent on purpose: a tuned unit may want neither, and Back is the way out then.
+    if (key === 'edge' && !S.edge) S.peek = false;
   }
   if (act === 'pick') S[el.dataset.key] = el.dataset.val;
   if (act === 'stop-session') {

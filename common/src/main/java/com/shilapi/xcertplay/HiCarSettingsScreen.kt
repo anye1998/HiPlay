@@ -144,16 +144,11 @@ internal fun HiCarSettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.switch_overlay_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(
-                            if (edge) R.string.switch_overlay_detail else R.string.switch_overlay_note_no_edge,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text(stringResource(R.string.switch_overlay_detail), style = MaterialTheme.typography.bodySmall)
                 }
-                // Hiding the overlay is only offered while there is a door to call it back: with the
-                // strip closed, "off" would be a running session with no controls.
-                Switch(checked = overlay, onCheckedChange = onOverlay, enabled = edge)
+                // Independent of the strip below: both are unit-level settings, changed before the
+                // phone connects, and a tuned unit may want neither.
+                Switch(checked = overlay, onCheckedChange = onOverlay)
             }
             // The second half of the same decision: a hidden overlay needs a door. When the overlay
             // is pinned there is nothing to call out, so the strip is not the app's at all and the
@@ -168,6 +163,14 @@ internal fun HiCarSettingsScreen(
                     Text(stringResource(R.string.switch_edge_detail), style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = edge, onCheckedChange = onEdge)
+            }
+            // The one case the switches cannot prevent now that they are independent, said plainly
+            // instead of being enforced: nothing on the picture, so Back is the way out.
+            if (!overlay && !edge) {
+                Text(
+                    stringResource(R.string.switch_both_off_note),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Text(
                 stringResource(R.string.settings_display_help),

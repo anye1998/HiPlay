@@ -3,15 +3,19 @@ package com.shilapi.xcertplay
 import android.content.Context
 
 /**
- * Whether the session page keeps its status pill and control bar on screen.
+ * The two switches that decide what is drawn over the phone's picture.
  *
  * The phone's picture and this unit's window have almost the same shape (1920×942 against
  * 1066×523), so the picture fills the window and every overlay pixel sits on top of something the
- * phone is showing. The overlay is therefore **off by default**: the driver gets the picture, and
- * calls the controls out when they are needed.
+ * phone is showing. Both switches are therefore **independent, and set before the phone connects**:
  *
- * This is a preference rather than a per-session decision because a unit that is used one way should
- * not have to be told again on every connection.
+ * - `alwaysShow` — draw the status pill and control bar for the whole session (default off);
+ * - `edge` — borrow the window's bottom 28 dp to call a hidden overlay out (default on).
+ *
+ * Independence is deliberate: this is a head-unit setting, not a per-session decision, and a driver
+ * who has finished tuning the unit may want neither. With both off the picture has no controls at
+ * all, and the system Back key is the way out — it finishes the activity, and `onDestroy` closes the
+ * receiver with it. That trade-off is written next to the switches rather than enforced here.
  */
 object HiCarOverlaySettings {
     private const val PREFERENCES = "hicar-overlay"
@@ -33,10 +37,10 @@ object HiCarOverlaySettings {
     /**
      * Whether the bottom strip may be borrowed to call a hidden overlay out.
      *
-     * True by default: it is the only door to Stop and 设置 once the overlay is hidden, and taking a
-     * strip of the phone's own gesture area away is the price of that door. A driver who would
-     * rather keep every pixel for the phone can close it — [HiCarOverlayPolicy] then keeps the
-     * overlay on screen instead, because "hidden with no way in" is not a state to offer.
+     * True by default: with the overlay hidden it is the way to Stop and 设置, and taking a strip of
+     * the phone's own gesture area is the price of that door. Turning it off returns those 28 dp to
+     * the phone, which is what a driver who needs the phone's own bottom edge there wants — nothing
+     * else is forced on, because the two switches are not tied together.
      */
     fun edgeEnabled(context: Context): Boolean =
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -48,20 +52,6 @@ object HiCarOverlaySettings {
             .putBoolean(KEY_EDGE, enabled)
             .apply()
     }
-}
-
-/**
- * What the two overlay switches add up to.
- *
- * They cannot be chosen independently: the bottom strip is the only way to reach Stop and 设置 once
- * the overlay is hidden, so an overlay that is hidden while the strip belongs to the phone would
- * leave a running session with no controls at all. Keeping the rule here — rather than in each
- * callback — is what stops the two preferences from drifting into that state after a reinstall, an
- * import, or a setting written by an older build.
- */
-object HiCarOverlayPolicy {
-    /** Whether the overlay is drawn for the whole session. */
-    fun pinned(alwaysShow: Boolean, edgeEnabled: Boolean): Boolean = alwaysShow || !edgeEnabled
 }
 
 /**

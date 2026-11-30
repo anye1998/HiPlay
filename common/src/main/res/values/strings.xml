@@ -140,11 +140,11 @@
     <string name="action_reapply_display">按当前区域重新取画面（会重连）</string>
     <string name="settings_reapply_warning">会停止并重新开始接收端，手机上正在播放的声音和通话会中断，已配对的手机会自动回连。</string>
     <string name="switch_edge_title">从画面最底部边缘唤出</string>
-    <string name="switch_edge_detail">开启时借用那条边缘（最下方 28 dp）：点一下浮层出现，再点一次收起。关闭后整条还给手机，但浮层必须常显——否则没有入口。</string>
-    <string name="switch_overlay_note_no_edge">从底部边缘唤出已关闭，浮层只能常显——否则没有入口。</string>
+    <string name="switch_edge_detail">开启时借用那条边缘（最下方 28 dp）：点一下状态与控制条出现，再点一次收起；这条边缘就不再转发给手机。关闭后整条还给手机。</string>
+    <string name="switch_both_off_note">两个都关闭时，投屏画面没有任何按钮：按返回键退出投屏，接收端会一并结束。建议在手机连上之前把这两项调好。</string>
     <string name="session_overlay_peek">临时唤出 · 点画面最底部边缘收起</string>
     <string name="switch_overlay_title">投屏时显示状态与控制条</string>
-    <string name="switch_overlay_detail">关闭时画面全屏无遮挡（默认）。开启后状态胶囊与控制条常显。\n关闭后：点一下画面最底部边缘唤出，再点一次收起；最下方 28 dp 不转发给手机。</string>
+    <string name="switch_overlay_detail">关闭时画面全屏无遮挡（默认）。开启后状态胶囊与控制条常显。</string>
     <string name="section_video">画面质量</string>
     <string name="section_audio">声音</string>
     <string name="section_keys">按键</string>

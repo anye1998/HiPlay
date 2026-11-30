@@ -1,5 +1,12 @@
 # Unreleased — HiCar only
 
+- **The two overlay switches are independent again.** 0.2.35 tied them together — closing the bottom
+  edge forced the overlay on, and the overlay switch greyed out — so that a session could never run
+  with no controls. That guard was wrong for how the unit is used: both switches describe the unit
+  and are set before the phone connects, and a driver who has finished tuning may want neither. Both
+  can now be off; that is the one case worth a sentence, so the page shows one line saying the
+  picture has no buttons and Back leaves the session (onDestroy closes the receiver). `HiCarOverlayPolicy`
+  and its four tests are gone; a Robolectric test now pins that neither switch moves the other.
 - **The bottom-edge call-out has its own switch.** `设置 › 显示 › 从画面最底部边缘唤出`
   (`HiCarOverlaySettings.edge`, on by default) decides whether the window's bottom 28 dp is borrowed
   from the phone to show a hidden overlay. Closing it returns that strip to the phone, which is what
