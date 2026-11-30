@@ -235,6 +235,20 @@ class HiCarHostActivity : ComponentActivity() {
     private var sessionLogVisible by mutableStateOf(false)
 
     /**
+     * Whether the session page keeps its status pill and control bar on screen.
+     *
+     * Off by default: the picture fills the window, so the overlay always covers phone content. See
+     * [HiCarOverlaySettings] for the preference and [HiCarOverlayEdge] for the way back in.
+     */
+    private var overlayPinned by mutableStateOf(false)
+
+    /** True while the hidden overlay is showing because the bottom edge was tapped. */
+    private var overlayPeeked by mutableStateOf(false)
+
+    /** True while the gesture that began on the call-out strip is still going. */
+    private var edgeGesture = false
+
+    /**
      * Steering-wheel and media buttons, forwarded to the phone.
      *
      * Two entries feed the same forwarder: this window's key events (the receiver is on screen) and a
@@ -359,6 +373,7 @@ class HiCarHostActivity : ComponentActivity() {
         restoreWifiEnabled = HiCarWifiSettings.restoreEnabled(this)
         speedSettings = HiCarSpeedVolumeSettings.load(this)
         detailedLog = HiCarLogSettings.detailed(this)
+        overlayPinned = HiCarOverlaySettings.alwaysShow(this)
         // The "HiCar 设置" launcher icon exists so the driver can change a setting without hunting
         // for the small entry on the session overlay. It is the same activity, so arriving this way
         // only means "start with the settings page open".
@@ -520,6 +535,8 @@ class HiCarHostActivity : ComponentActivity() {
                         // composition path of the whole session screen.
                         log = if (sessionLogVisible) log else emptyList(),
                         videoAspect = videoAspect,
+                        controlsVisible = overlayPinned || overlayPeeked,
+                        controlsPinned = overlayPinned,
                     ),
                     onSettings = { settingsOpen = true },
                     onStop = ::stopReceiver,
@@ -552,6 +569,8 @@ class HiCarHostActivity : ComponentActivity() {
                 HiCarSettingsScreen(
                     windowMode = windowMode,
                     onWindowMode = ::selectWindowMode,
+                    overlay = overlayPinned,
+                    onOverlay = ::applyOverlaySetting,
                     inSession = inSession,
                     onReapplyDisplay = ::reapplyDisplay,
                     speed = speedSettings,
@@ -1361,6 +1380,10 @@ class HiCarHostActivity : ComponentActivity() {
         val width = view.width
         val height = view.height
         if (width < 1 || height < 1) return false
+        // With the overlay hidden the driver has no button at all, so the bottom strip is the app's:
+        // a tap there calls the overlay out instead of reaching the phone. It covers the phone's own
+        // gesture area, which is precisely why it is withheld rather than passed through.
+        if (!overlayPinned && handleEdgeGesture(view, event, height)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val point = touchPoint(active, event, 0, width, height) ?: return false
@@ -1396,6 +1419,52 @@ class HiCarHostActivity : ComponentActivity() {
             else -> return false
         }
         return true
+    }
+
+    /**
+     * Takes the gesture that started on the bottom strip, and nothing else.
+     *
+     * Returning false on every event of an ordinary gesture is what makes this invisible: touches
+     * above the strip go to the phone exactly as before. A gesture that starts *on* the strip stays
+     * with the strip for its whole length — forwarding its moves would put a finger on the phone
+     * that never went down there.
+     *
+     * The strip is measured on the picture view. The picture fills the window on this unit
+     * (1920x942 against 1066x523), so that edge is the window's edge; on a letterboxed window the
+     * strip would sit at the picture's bottom instead, which is still where the picture ends.
+     */
+    private fun handleEdgeGesture(view: View, event: MotionEvent, height: Int): Boolean {
+        val strip = HiCarOverlayEdge.stripPx(view.resources.displayMetrics.density, height)
+        if (strip <= 0) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                edgeGesture = HiCarOverlayEdge.hits(event.getY(0), height, strip)
+                return edgeGesture
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val started = edgeGesture
+                edgeGesture = false
+                if (!started) return false
+                // A swipe that wandered off the strip is a cancelled tap, not a toggle.
+                if (HiCarOverlayEdge.hits(event.getY(0), height, strip)) {
+                    overlayPeeked = !overlayPeeked
+                    appendLog(
+                        "overlay: ${if (overlayPeeked) "called out" else "hidden again"} " +
+                            "(the bottom edge was tapped)",
+                    )
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                val started = edgeGesture
+                edgeGesture = false
+                return started
+            }
+
+            else -> return edgeGesture
+        }
     }
 
     private fun touchPoint(
@@ -1459,6 +1528,10 @@ class HiCarHostActivity : ComponentActivity() {
         mediaFocus = false
         running = false
         cableNoted = false
+        // A tapped-out overlay belongs to the session that was on screen; the next one starts with
+        // whatever the setting says, not with the last gesture.
+        overlayPeeked = false
+        edgeGesture = false
         controller?.close()
         controller = null
         status = HiCarStatus.Stopped
@@ -1564,6 +1637,17 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     /** Persists the wheel switch and applies it immediately, session included. */
+    private fun applyOverlaySetting(enabled: Boolean) {
+        overlayPinned = enabled
+        HiCarOverlaySettings.save(this, enabled)
+        // A pinned overlay is always there, so a stale "tapped out" flag must not leave the
+        // temporary reminder on a page that is no longer temporary.
+        overlayPeeked = false
+        appendLog(
+            "overlay: ${if (enabled) "always shown" else "hidden; the bottom edge calls it out"}",
+        )
+    }
+
     private fun applyMediaKeysSetting(enabled: Boolean) {
         mediaKeysEnabled = enabled
         HiCarKeySettings.setMediaKeysEnabled(this, enabled)

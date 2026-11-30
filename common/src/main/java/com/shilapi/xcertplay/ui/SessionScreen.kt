@@ -19,7 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
+import com.shilapi.xcertplay.HiCarOverlayEdge
 import com.shilapi.xcertplay.hicar.HiCarVideoFit
 import com.shilapi.xcertplay.host.R
 
@@ -47,71 +49,90 @@ fun SessionScreen(
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         FitVideo(videoAspect = state.videoAspect, modifier = Modifier.fillMaxSize(), video = video)
-        Text(
-            state.status,
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.9f),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(UiSpace.row)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = UiSpace.row, vertical = UiSpace.tight),
-        )
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(UiSpace.overlay)
-                .background(Color.Black.copy(alpha = 0.45f)),
-        ) {
-            // The entry the driver needs *during* a connection: the page is an overlay, so the
-            // session keeps running while a setting is changed.
-            TextButton(onClick = onSettings) { Text(stringResource(R.string.action_settings), color = Color.White) }
-            TextButton(onClick = onStop) { Text(stringResource(R.string.action_stop), color = Color.White) }
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(UiSpace.overlay)
-                .background(Color.Black.copy(alpha = 0.45f)),
-            verticalArrangement = Arrangement.spacedBy(UiSpace.snug),
-        ) {
-            if (state.logVisible) {
-                Column(modifier = Modifier.padding(horizontal = UiSpace.row, vertical = UiSpace.tight)) {
-                    for (line in state.log.takeLast(UiLogTail.SESSION)) {
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.85f),
-                        )
+        // Nothing else is drawn when the overlay is hidden: the picture fills the window, so every
+        // pixel of chrome sits on top of something the phone is showing. The way back in is the
+        // bottom strip, which belongs to the host's touch mapping rather than to this page.
+        if (state.controlsVisible) {
+            Text(
+                state.status,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(UiSpace.row)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = UiSpace.row, vertical = UiSpace.tight),
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(UiSpace.overlay)
+                    .background(Color.Black.copy(alpha = 0.45f)),
+            ) {
+                // The entry the driver needs *during* a connection: the page is an overlay, so the
+                // session keeps running while a setting is changed.
+                TextButton(onClick = onSettings) { Text(stringResource(R.string.action_settings), color = Color.White) }
+                TextButton(onClick = onStop) { Text(stringResource(R.string.action_stop), color = Color.White) }
+            }
+            if (!state.controlsPinned) {
+                // Only the tapped-out case says this: a pinned overlay is the driver's choice and
+                // needs no reminder, and the line would otherwise explain something already visible.
+                Text(
+                    stringResource(R.string.session_overlay_peek),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = (HiCarOverlayEdge.HEIGHT_DP + 6).dp)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = UiSpace.row, vertical = UiSpace.tight),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(UiSpace.overlay)
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                verticalArrangement = Arrangement.spacedBy(UiSpace.snug),
+            ) {
+                if (state.logVisible) {
+                    Column(modifier = Modifier.padding(horizontal = UiSpace.row, vertical = UiSpace.tight)) {
+                        for (line in state.log.takeLast(UiLogTail.SESSION)) {
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
                     }
                 }
-            }
-            Row {
-                // The two keys a phone screen cannot be driven without once it is mirrored: the
-                // system back and home. They go through the same encrypted UIBC channel as
-                // touches.
-                TextButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Color.White) }
-                TextButton(onClick = onHome) { Text(stringResource(R.string.action_home), color = Color.White) }
-                TextButton(onClick = onToggleMicrophone) {
-                    Text(
-                        if (state.microphoneEnabled) {
-                            stringResource(R.string.session_mic_on)
-                        } else {
-                            stringResource(R.string.session_mic_off)
-                        },
-                        color = Color.White,
-                    )
-                }
-                TextButton(onClick = onToggleLog) {
-                    Text(
-                        if (state.logVisible) {
-                            stringResource(R.string.action_hide_log)
-                        } else {
-                            stringResource(R.string.action_log)
-                        },
-                        color = Color.White,
-                    )
+                Row {
+                    // The two keys a phone screen cannot be driven without once it is mirrored: the
+                    // system back and home. They go through the same encrypted UIBC channel as
+                    // touches.
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Color.White) }
+                    TextButton(onClick = onHome) { Text(stringResource(R.string.action_home), color = Color.White) }
+                    TextButton(onClick = onToggleMicrophone) {
+                        Text(
+                            if (state.microphoneEnabled) {
+                                stringResource(R.string.session_mic_on)
+                            } else {
+                                stringResource(R.string.session_mic_off)
+                            },
+                            color = Color.White,
+                        )
+                    }
+                    TextButton(onClick = onToggleLog) {
+                        Text(
+                            if (state.logVisible) {
+                                stringResource(R.string.action_hide_log)
+                            } else {
+                                stringResource(R.string.action_log)
+                            },
+                            color = Color.White,
+                        )
+                    }
                 }
             }
         }

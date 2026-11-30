@@ -54,6 +54,19 @@ data class SessionUiState(
     val log: List<String> = emptyList(),
     /** The decoder's own aspect ratio; the picture keeps it instead of being stretched. */
     val videoAspect: Float = 16f / 9f,
+    /**
+     * Whether the status pill, the settings/stop buttons and the control bar are drawn.
+     *
+     * Off by default: the picture fills the window, so the overlay always covers phone content.
+     * The strip that calls it back is part of the touch mapping, not of this page, so hiding the
+     * overlay here still leaves the driver a way in — see [HiCarOverlayEdge] in the host.
+     */
+    val controlsVisible: Boolean = true,
+    /**
+     * Whether the overlay was asked for in the settings, or is only showing because the driver
+     * tapped the bottom edge. Only the temporary case gets the reminder line.
+     */
+    val controlsPinned: Boolean = true,
 )
 
 /** The connection block of the settings page: everything a phone keys its trust against. */

@@ -72,6 +72,9 @@ import kotlin.math.roundToInt
 internal fun HiCarSettingsScreen(
     windowMode: HiCarWindowMode,
     onWindowMode: (HiCarWindowMode) -> Unit,
+    /** Whether the session page keeps its status pill and control bar on screen. */
+    overlay: Boolean,
+    onOverlay: (Boolean) -> Unit,
     /** Whether a session is running, which decides if re-encoding can be offered at all. */
     inSession: Boolean,
     onReapplyDisplay: () -> Unit,
@@ -127,6 +130,20 @@ internal fun HiCarSettingsScreen(
                         Text(windowModeDetail(mode), style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+            // The picture fills the window, so this switch is the only thing between the driver and
+            // a screen with no way to stop or change anything: the paragraph that explains the
+            // bottom edge belongs in the description, not in a callout of its own.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.switch_overlay_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.switch_overlay_detail), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = overlay, onCheckedChange = onOverlay)
             }
             Text(
                 stringResource(R.string.settings_display_help),

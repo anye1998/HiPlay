@@ -1,5 +1,13 @@
 # Unreleased — HiCar only
 
+- **The session overlay is a setting, defaulting to off.** `设置 › 显示 › 投屏时显示状态与控制条`
+  writes `HiCarOverlaySettings` (preference, false unless asked). With it off the connected page draws
+  the picture and nothing else — the picture fills the window on this unit, so every overlay pixel
+  was covering something the phone was showing. The way back is the window's bottom 28 dp
+  (`HiCarOverlayEdge`): a tap there shows the controls until the next tap, and that strip is no
+  longer forwarded to the phone. A gesture that starts on the strip stays with the strip, so the
+  phone never receives a finger that was not pressed on it; every other touch behaves exactly as
+  before. The switch's description says all of this in the page, next to the switch itself.
 - **The log has two levels, and the quiet one is the default.** `记录详细日志` lives in 设置 › 诊断 and
   starts off: per-message lines (touch rejections, every DMSDP/control frame, clock syncs, and any
   line repeated straight after itself) never reach logcat, the two in-memory lists, or the Compose

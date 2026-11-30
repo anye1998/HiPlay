@@ -139,6 +139,9 @@
     <string name="settings_video_negotiation_help">手机的画面尺寸是在连接建立时一次性谈定的（RTSP 握手里的 his_video_formats），这个协议没有「现在换一个尺寸重编」的消息，所以连接中开关系统栏只会重新排布窗口、等比缩放，不会让手机重新编码。下次连接会按当前剩余区域协商（例如打开状态栏后是 1920×1032，而不是 16:9 的 1920×1080）；手机如果坚持自己的比例，仍然会留一点黑边。</string>
     <string name="action_reapply_display">按当前区域重新取画面（会重连）</string>
     <string name="settings_reapply_warning">会停止并重新开始接收端，手机上正在播放的声音和通话会中断，已配对的手机会自动回连。</string>
+    <string name="session_overlay_peek">临时唤出 · 点画面最底部边缘收起</string>
+    <string name="switch_overlay_title">投屏时显示状态与控制条</string>
+    <string name="switch_overlay_detail">关闭时画面全屏无遮挡（默认）。开启后状态胶囊与控制条常显。\n关闭后：点一下画面最底部边缘唤出，再点一次收起；最下方 28 dp 不转发给手机。</string>
     <string name="section_video">画面质量</string>
     <string name="section_audio">声音</string>
     <string name="section_keys">按键</string>

@@ -141,6 +141,47 @@ class HiCarScreensTest {
         }
     }
 
+    /**
+     * The connected page with the overlay hidden, tapped out, and pinned.
+     *
+     * Three shapes, three different sets of children: hidden draws nothing but the picture, tapped
+     * out adds the reminder line, pinned drops it again. The reminder only exists in the middle
+     * case, so drawing all three is what proves the branch.
+     */
+    @Test
+    fun theSessionPageDrawsWithTheOverlayHiddenTappedOutAndPinned() {
+        for (controls in listOf(null, false to true, true to true)) {
+            val visible = controls != null
+            assertTrue(
+                "the session page must compose with the overlay " +
+                    when (controls?.second) {
+                        null -> "hidden"
+                        false -> "tapped out"
+                        else -> "pinned"
+                    },
+                draws {
+                    SessionScreen(
+                        state = SessionUiState(
+                            status = "投屏中",
+                            microphoneEnabled = false,
+                            logVisible = false,
+                            videoAspect = 1920f / 942f,
+                            controlsVisible = visible,
+                            controlsPinned = controls?.second ?: false,
+                        ),
+                        onSettings = {},
+                        onStop = {},
+                        onBack = {},
+                        onHome = {},
+                        onToggleMicrophone = {},
+                        onToggleLog = {},
+                        video = { modifier -> Box(modifier = modifier.fillMaxSize()) },
+                    )
+                },
+            )
+        }
+    }
+
     /** The diagnostic block, which is where a failed session is reported from. */
     @Test
     fun theDiagnosticsDrawWithAndWithoutAFileToShare() {

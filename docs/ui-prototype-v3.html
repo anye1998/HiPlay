@@ -363,9 +363,9 @@ function paneBody() {
         <div class="row">
           <div style="flex:1">
             <div class="t">投屏时显示状态与控制条</div>
-            <div class="d">关闭时画面全屏无遮挡；开启后状态胶囊与控制条常显。</div>
-            <div class="d">关闭后：点一下<b>屏幕底部边缘</b>唤出，再点一次收起
-              （最下方 <span class="mono">28 dp</span> 不转发给手机）。</div>
+            <div class="d">关闭时画面全屏无遮挡（默认）。开启后状态胶囊与控制条常显。</div>
+            <div class="d">关闭后：点一下<b>画面最底部边缘</b>唤出，再点一次收起；最下方
+              <span class="mono">28 dp</span> 不转发给手机。</div>
           </div>
           <button class="switch ${S.overlay ? '' : 'off'}" data-act="flip" data-key="overlay"></button>
         </div>

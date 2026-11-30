@@ -30,26 +30,34 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [31], manifest = Config.NONE)
 class HiCarSettingsScreenTest {
     @Test
-    fun theSheetDrawsWithTheCurveOnAndOff() {
+    fun theSheetDrawsWithTheCurveOnAndOffAndTheOverlayEitherWay() {
         for (enabled in listOf(true, false)) {
-            assertTrue("the sheet must compose with the curve ${if (enabled) "on" else "off"}", draws(enabled))
+            for (overlay in listOf(false, true)) {
+                assertTrue(
+                    "the sheet must compose with the curve ${if (enabled) "on" else "off"} " +
+                        "and the overlay ${if (overlay) "pinned" else "hidden"}",
+                    draws(enabled, overlay),
+                )
+            }
         }
     }
 
-    private fun draws(enabled: Boolean): Boolean {
+    private fun draws(enabled: Boolean, overlay: Boolean): Boolean {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { Sheet(enabled) }
+            MaterialTheme(colorScheme = darkColorScheme()) { Sheet(enabled, overlay) }
         }
         ShadowLooper.idleMainLooper()
         return true
     }
 
     @Composable
-    private fun Sheet(curveEnabled: Boolean) {
+    private fun Sheet(curveEnabled: Boolean, overlay: Boolean) {
         HiCarSettingsScreen(
             windowMode = HiCarWindowMode.FULLSCREEN,
             onWindowMode = {},
+            overlay = overlay,
+            onOverlay = {},
             inSession = true,
             onReapplyDisplay = {},
             speed = HiCarSpeedVolumeSettings(enabled = curveEnabled),
