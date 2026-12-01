@@ -594,6 +594,8 @@ class HiCarHostActivity : ComponentActivity() {
                     speedStatus = speedStatus,
                     mediaKeys = mediaKeysEnabled,
                     onMediaKeys = ::applyMediaKeysSetting,
+                    microphone = microphoneEnabled,
+                    onMicrophone = ::applyMicrophoneSetting,
                     video = videoSettings,
                     onVideo = ::applyVideoSettings,
                     audio = audioSettings,
@@ -601,6 +603,7 @@ class HiCarHostActivity : ComponentActivity() {
                     onPreviewMedia = { previewAudio(media = true) },
                     onPreviewNavigation = { previewAudio(media = false) },
                     onClose = { settingsOpen = false },
+                    version = versionLabel(),
                     connection = { ConnectionSection(connectionUi(), connectionActions) },
                     diagnostics = { DiagnosticsSection(diagnosticsUi(), diagnosticsActions) },
                 )
@@ -610,6 +613,24 @@ class HiCarHostActivity : ComponentActivity() {
 
     /** The name the phone shows for this unit; the model tail tells two of them apart. */
     private fun pairName(): String = "HiCar-" + model.takeLast(4)
+
+    /**
+     * The installed build as the About pane prints it.
+     *
+     * From the package rather than `BuildConfig`: this module is the library the APK is assembled
+     * from, so its own constant would name a library version, not the one on the unit.
+     */
+    private fun versionLabel(): String = runCatching {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val name = info.versionName ?: "?"
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        "$name（$code）"
+    }.getOrDefault("—")
 
     /**
      * The state sentence the page prints.
@@ -1388,7 +1409,6 @@ class HiCarHostActivity : ComponentActivity() {
         appendLog("video: window attached to the decoder (${sink.stats})")
     }
 
-    /** Maps a touch on the window into the picture's own coordinate space. */
     /**
      * Every finger on the picture, forwarded as one snapshot per event.
      *
@@ -1527,8 +1547,17 @@ class HiCarHostActivity : ComponentActivity() {
         if (!active.sendKey(key)) appendLog("$name: the phone has not offered an input channel")
     }
 
-    private fun toggleMicrophone() {
-        if (microphoneEnabled) {
+    private fun toggleMicrophone() = applyMicrophoneSetting(!microphoneEnabled)
+
+    /**
+     * Turns the car's microphone into a setting, not only a button on the session bar.
+     *
+     * The bar is hidden by default (the overlay switch), so a driver who wants voice input had no
+     * way to ask for it at all. Both entry points land here; the value is persisted, and the
+     * controller is told on the next start, because `withMicrophone` is part of its configuration.
+     */
+    private fun applyMicrophoneSetting(enabled: Boolean) {
+        if (!enabled) {
             microphoneEnabled = false
             rememberMicrophone(false)
             appendLog("microphone: disabled; it stops with this connection")

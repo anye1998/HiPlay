@@ -164,6 +164,10 @@
     <string name="speed_detail_title">车速音量</string>
     <string name="action_detail_settings">详细设置</string>
     <string name="label_audio_channels">声道</string>
+    <string name="label_microphone">麦克风</string>
+    <string name="switch_microphone_title">让手机用车机话筒</string>
+    <string name="switch_microphone_detail">开启后手机可以请求车机的麦克风：语音助手、通话都走这块屏。关掉手机只用自己的话筒。</string>
+    <string name="switch_microphone_note">要录音权限；首次开启会弹一次授权。这个值在连接建立时读入，改完从下一次连接开始生效。</string>
     <string name="label_video_quality">清晰度</string>
     <string name="section_video">画面质量</string>
     <string name="section_audio">声音</string>
@@ -175,6 +179,9 @@
     <string name="section_diagnostics">诊断</string>
     <string name="section_about">关于</string>
     <string name="about_body">HiCar 接收端（实验）。有线链路已在车上跑通；无线链路（5 GHz 热点 + 蓝牙认证）还没打通，手机目前拨不过来。方向盘按键、多指触控、随速音量、画面档位、扫码配对已加入，其中方向盘按键与多指触控还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
+    <string name="about_version">HiCar 接收端 %1$s</string>
+    <string name="about_pitch">把手机上的 HiCar 接到这块车机屏：无线走蓝牙广播 + 5 GHz 接入点，有线走 USB 网卡 + VPN。</string>
+    <string name="about_license">GPL-3.0-only · 部分实现移植自 GGBondLab/OpenHC</string>
 
     <!-- Video quality -->
     <string name="label_frame_rate">帧率</string>
@@ -183,7 +190,7 @@
     <string name="interface_scale_smallest">更小</string>
     <string name="interface_scale_smaller">较小</string>
     <string name="interface_scale_larger">较大</string>
-    <string name="interface_scale_standard">标准（与车机自带菜单一样大）</string>
+    <string name="interface_scale_standard">标准</string>
     <string name="interface_scale_detail_smallest">图标和字最小，一屏内容最多；字太小时不容易点准</string>
     <string name="interface_scale_detail_smaller">比车机菜单小一档，常用的一屏能多放一行</string>
     <string name="interface_scale_detail_larger">比车机菜单大一档；看着轻松，但一屏内容会少</string>
@@ -212,7 +219,10 @@
     <string name="detail_gain_navigation">高速上风噪和胎噪会盖住播报；关掉后导航保持手机给的音量</string>
     <string name="switch_gain_call">通话</string>
     <string name="detail_gain_call">关掉后通话音量交给手机和车机自己的免提处理，避免放大后回声</string>
-    <string name="label_current_speed_source">当前速度来源</string>
+    <string name="lane_music">音乐</string>
+    <string name="lane_music_only">只有音乐</string>
+    <string name="lane_separator">、</string>
+    <string name="speed_detail_inactive_note">「音乐随车速增大」现在关着：下面这些先存下来，打开总开关后立刻生效。</string>
     <string name="speed_source_vehicle_line">车辆总线：%1$s</string>
     <string name="speed_source_location_prefix">定位：</string>
     <string name="speed_location_started">已启动</string>
@@ -221,9 +231,6 @@
     <string name="speed_location_waiting">等待定位</string>
     <string name="settings_speed_source_help">这里显示的是本次连接里真正在用的来源，不是上面选的偏好：选了「自动」但车机总线读不到轮速时，会显示定位；两者都断了会显示「保持最后速度」，约 45 秒后淡回不增益。</string>
     <string name="label_speed_source">速度来源</string>
-    <string name="speed_source_auto">自动（优先车机总线，取不到就用定位）</string>
-    <string name="speed_source_vehicle">只用车辆总线（隧道里也有效）</string>
-    <string name="speed_source_location">只用定位（不需要 root 或 adb）</string>
     <string name="settings_location_help">定位在隧道、地下车库没有卫星信号。接收端会保持最后一次读到的速度约 45 秒，之后按每秒 4 km/h 淡回不增益，而不是把速度当成 0 —— 否则一出隧道就会突兀地变响。</string>
     <string name="vehicle_unavailable_reason">不可用（%1$s）</string>
     <string name="vehicle_speed_read">已读到轮速</string>

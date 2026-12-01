@@ -51,6 +51,37 @@ class HiCarSettingsScreenTest {
         return true
     }
 
+    /**
+     * The detail page draws in both states, and with the curve off it is not reduced to a summary.
+     *
+     * That reduction was the bug this test exists for: with the master switch off (its default) the
+     * page showed one sentence and nothing else, so "there is no guidance option here" was the only
+     * reading a driver could get. The lanes are a page of their own now; this only proves the pane
+     * still composes when the curve is off, which is the state it was never drawn in before.
+     */
+    @Test
+    fun theSpeedDetailPageDrawsWithTheCurveOff() {
+        for (enabled in listOf(true, false)) {
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+            activity.setContent {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    SpeedDetailPane(
+                        speed = HiCarSpeedVolumeSettings(enabled = enabled),
+                        status = HiCarSpeedStatus(
+                            running = enabled,
+                            source = HiCarSpeedStatus.Source.NONE,
+                            speedKmh = 0.0,
+                            gainDb = 0.0,
+                        ),
+                        onChange = {},
+                        onBack = {},
+                    )
+                }
+            }
+            ShadowLooper.idleMainLooper()
+        }
+    }
+
     @Composable
     private fun Sheet(curveEnabled: Boolean, section: SettingsSection) {
         HiCarSettingsScreen(
@@ -77,6 +108,8 @@ class HiCarSettingsScreenTest {
             ),
             mediaKeys = true,
             onMediaKeys = {},
+            microphone = true,
+            onMicrophone = {},
             video = HiCarVideoSettings(),
             onVideo = {},
             audio = HiCarAudioSettings(),
@@ -84,6 +117,7 @@ class HiCarSettingsScreenTest {
             onPreviewMedia = {},
             onPreviewNavigation = {},
             onClose = {},
+            version = "0.2.39（58）",
             connection = {},
             diagnostics = {},
         )

@@ -1,5 +1,29 @@
 # Unreleased — HiCar only
 
+- **The speed page shows guidance and call gain without the master switch.** `车速音量` used to draw
+  the master switch and then, with it off (the default), a single summary sentence — the three
+  sliders, the source and the two gain switches were behind `if (!enabled) return`, so "there is no
+  guidance option here" was the only fair reading of the page. The page now has no master switch of
+  its own (that stays one page up), a two-column layout from the design, and the lanes always on
+  screen; with the curve off it says so in one amber line instead of hiding everything. The audio
+  pane grew a `也跟着变响的通道` row, so the two lanes are discoverable without opening the page.
+- **One `SettingSwitch`, so the cards line up again.** A second, identical-looking `SettingSwitch`
+  without padding lived in `ConnectionSection.kt`; Kotlin's overload resolution picked it for every
+  four-argument call, which is why text in a zero-padding card sat against the border and the switch
+  had no gap. The duplicate is gone, the connection pane's four switches are one card with seams,
+  and the card rows use one 16 dp / 12 dp rhythm with a `CardDivider`.
+- **The switch is drawn at the size the design used.** `HiCarSwitch`: a 44 × 26 track with a 20 dp
+  knob inside a 52 × 44 touch target, knobs moving through a lambda `Modifier.offset` so the row is
+  not recomposed per frame. Material's `Switch` (52 × 32, 48 dp square) is no longer on either page.
+- **Smaller inconsistencies, all from the same sweep.** Diagnostics' log-level chips are the app's
+  own `ChipButton` instead of Material `FilterChip`; its log tail sits in a card and the probe
+  buttons are outlined; `界面大小`'s selected chip says `标准` rather than a parenthesised sentence;
+  the channel sliders no longer draw twenty-one tick marks; the text fields share the chips' 8 dp
+  corner.
+- **Two gaps the audit found.** The microphone switch existed only on the session bar, which is
+  hidden by default — `声音 › 麦克风` now reaches it too. And `关于` had lost its version and licence
+  lines; the version is read from the installed package, so a report names the APK actually on the
+  unit.
 - **The UI from the v3 prototype is in the app.** Both surfaces now follow the unit's own light/dark
   setting (`HiCarTheme`), with palettes drawn for a head unit rather than a phone: near-black rather
   than black so the hairline borders do not glow, a deep primary so a filled button is not glare at

@@ -3,10 +3,11 @@ package com.shilapi.xcertplay.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import com.shilapi.xcertplay.HiCarLogLevel
@@ -21,60 +22,87 @@ import com.shilapi.xcertplay.host.R
  */
 @Composable
 fun DiagnosticsSection(state: DiagnosticsUiState, actions: DiagnosticsActions) {
-    Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-        // First, because it changes what the probes below will record: somebody about to reproduce
-        // a failure should choose a level *before* the attempt, not after. Three choices rather than
-        // a switch, because "off" is not "less detail" — it is a different promise, and it has to be
-        // picked, not reached by turning something down.
-        Text(stringResource(R.string.diag_log_title), style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-            for (level in HiCarLogLevel.entries) {
-                FilterChip(
-                    selected = state.logLevel == level,
-                    onClick = { actions.onLogLevel(level) },
-                    label = { Text(logLevelLabel(level)) },
-                )
+    // Three blocks, sixteen apart and eight inside — the rhythm every other pane uses. The page
+    // used to be one column of 8 dp gaps, which made the level chips read as part of the buttons.
+    Column(verticalArrangement = Arrangement.spacedBy(UiSpace.group)) {
+        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+            // First, because it changes what the probes below will record: somebody about to
+            // reproduce a failure should choose a level *before* the attempt, not after. Three
+            // choices rather than a switch, because "off" is not "less detail" — it is a different
+            // promise, and it has to be picked, not reached by turning something down.
+            Text(stringResource(R.string.diag_log_title), style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+                // The same chip as every other choice on this page: Material's FilterChip has its
+                // own height, corner and selected fill, and three of them next to the page's own
+                // chips read as a control from a different product.
+                for (level in HiCarLogLevel.entries) {
+                    ChipButton(
+                        text = logLevelLabel(level),
+                        selected = state.logLevel == level,
+                        onClick = { actions.onLogLevel(level) },
+                    )
+                }
             }
+            Text(
+                logLevelDetail(state.logLevel),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(logLevelDetail(state.logLevel), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-            // The key store is what the bind exchange signs with, and a broken one is invisible
-            // until a phone is present. This runs the same calls without a phone.
-            Button(onClick = actions.onCryptoSelfTest, enabled = !state.probing) {
-                Text(stringResource(R.string.action_crypto_test))
+        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+                // The key store is what the bind exchange signs with, and a broken one is invisible
+                // until a phone is present. This runs the same calls without a phone.
+                OutlinedButton(onClick = actions.onCryptoSelfTest, enabled = !state.probing) {
+                    Text(stringResource(R.string.action_crypto_test))
+                }
+                OutlinedButton(onClick = actions.onDeviceAudit) {
+                    Text(stringResource(R.string.action_device_audit))
+                }
+                // Explicitly triggered, read-only, and it says so: reading bt_config.conf needs su.
+                OutlinedButton(onClick = actions.onRootProbe, enabled = !state.probing) {
+                    Text(stringResource(R.string.action_root_probe))
+                }
             }
-            Button(onClick = actions.onDeviceAudit) { Text(stringResource(R.string.action_device_audit)) }
-            // Explicitly triggered, read-only, and it says so: reading bt_config.conf needs su.
-            Button(onClick = actions.onRootProbe, enabled = !state.probing) {
-                Text(stringResource(R.string.action_root_probe))
+            Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+                // The export survives the session: a failed attempt is usually over by the time the
+                // driver decides to report it, and a screenshot loses the part above the fold.
+                OutlinedButton(onClick = actions.onExport, enabled = !state.exporting) {
+                    Text(
+                        if (state.exporting) {
+                            stringResource(R.string.action_exporting)
+                        } else {
+                            stringResource(R.string.action_export)
+                        },
+                    )
+                }
+                // Only offered once there is a file: a permanently grey button reads as broken.
+                if (state.canShare) {
+                    OutlinedButton(onClick = actions.onShare) { Text(stringResource(R.string.action_share)) }
+                }
+                // One press, sixty seconds, no advertisement of our own: the only way to read what
+                // a real head unit actually puts on the air.
+                OutlinedButton(onClick = actions.onSniff) { Text(stringResource(R.string.action_sniff)) }
             }
+            if (state.exportNotice.isNotEmpty()) MonoLine(state.exportNotice)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-            // The export survives the session: a failed attempt is usually over by the time the
-            // driver decides to report it, and a screenshot loses the part above the fold.
-            Button(onClick = actions.onExport, enabled = !state.exporting) {
-                Text(
-                    if (state.exporting) {
-                        stringResource(R.string.action_exporting)
-                    } else {
-                        stringResource(R.string.action_export)
-                    },
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
+            Text(
+                stringResource(R.string.log_hint, UiLogTail.SETTINGS),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // In a card, because a log tail under a page of controls otherwise reads as loose text
+            // that happens to be monospaced.
+            HiCarCard(
+                modifier = Modifier.fillMaxWidth(),
+                padding = UiSpace.tight,
+            ) {
+                for (line in state.log.takeLast(UiLogTail.SETTINGS)) {
+                    Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
             }
-            // Only offered once there is a file: a permanently grey button reads as broken.
-            if (state.canShare) Button(onClick = actions.onShare) { Text(stringResource(R.string.action_share)) }
-            // One press, sixty seconds, no advertisement of our own: the only way to read what a
-            // real head unit actually puts on the air.
-            Button(onClick = actions.onSniff) { Text(stringResource(R.string.action_sniff)) }
-        }
-        if (state.exportNotice.isNotEmpty()) MonoLine(state.exportNotice)
-        TextButton(onClick = actions.onClearLog) { Text(stringResource(R.string.action_clear_log)) }
-        Text(
-            stringResource(R.string.log_hint, UiLogTail.SETTINGS),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        for (line in state.log.takeLast(UiLogTail.SETTINGS)) {
-            Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            TextButton(onClick = actions.onClearLog) { Text(stringResource(R.string.action_clear_log)) }
         }
     }
 }

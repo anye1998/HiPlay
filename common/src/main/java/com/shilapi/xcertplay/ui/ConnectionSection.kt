@@ -4,14 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.shilapi.xcertplay.host.R
 
 /**
@@ -33,6 +33,8 @@ fun ConnectionSection(state: ConnectionUiState, actions: ConnectionActions) {
             onValueChange = actions.onModel,
             label = { Text(stringResource(R.string.conn_model_label)) },
             singleLine = true,
+            // The chips' corner, not Material's 6 dp default: this page has one small radius.
+            shape = RoundedCornerShape(UiSize.radiusSmall),
             modifier = Modifier.fillMaxWidth(),
         )
         // The model id is the one payload field that can be varied without a rebuild, and it is
@@ -52,6 +54,7 @@ fun ConnectionSection(state: ConnectionUiState, actions: ConnectionActions) {
             onValueChange = actions.onBluetoothAddress,
             label = { Text(stringResource(R.string.conn_bt_label)) },
             singleLine = true,
+            shape = RoundedCornerShape(UiSize.radiusSmall),
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
@@ -88,30 +91,38 @@ fun ConnectionSection(state: ConnectionUiState, actions: ConnectionActions) {
             style = MaterialTheme.typography.bodySmall,
         )
 
-        SettingSwitch(
-            title = stringResource(R.string.switch_wired_title),
-            detail = stringResource(R.string.switch_wired_detail),
-            checked = state.wiredEnabled,
-            onChange = actions.onWired,
-        )
-        SettingSwitch(
-            title = stringResource(R.string.switch_cable_start_title),
-            detail = stringResource(R.string.switch_cable_start_detail),
-            checked = state.cableAutoStart,
-            onChange = actions.onCableAutoStart,
-        )
-        SettingSwitch(
-            title = stringResource(R.string.switch_redial_title),
-            detail = stringResource(R.string.switch_redial_detail),
-            checked = state.redialEnabled,
-            onChange = actions.onRedial,
-        )
-        SettingSwitch(
-            title = stringResource(R.string.switch_restore_wifi_title),
-            detail = stringResource(R.string.switch_restore_wifi_detail),
-            checked = state.restoreWifiEnabled,
-            onChange = actions.onRestoreWifi,
-        )
+        // The four switches that change how the next attempt behaves, in one card with seams: the
+        // page's other groups are cards too, and four bare rows here read as part of the paragraph
+        // above them.
+        HiCarCard(padding = 0.dp) {
+            SettingSwitch(
+                title = stringResource(R.string.switch_wired_title),
+                detail = stringResource(R.string.switch_wired_detail),
+                checked = state.wiredEnabled,
+                onChange = actions.onWired,
+            )
+            CardDivider()
+            SettingSwitch(
+                title = stringResource(R.string.switch_cable_start_title),
+                detail = stringResource(R.string.switch_cable_start_detail),
+                checked = state.cableAutoStart,
+                onChange = actions.onCableAutoStart,
+            )
+            CardDivider()
+            SettingSwitch(
+                title = stringResource(R.string.switch_redial_title),
+                detail = stringResource(R.string.switch_redial_detail),
+                checked = state.redialEnabled,
+                onChange = actions.onRedial,
+            )
+            CardDivider()
+            SettingSwitch(
+                title = stringResource(R.string.switch_restore_wifi_title),
+                detail = stringResource(R.string.switch_restore_wifi_detail),
+                checked = state.restoreWifiEnabled,
+                onChange = actions.onRestoreWifi,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
             TextButton(onClick = actions.onAccessibilitySettings) {
                 Text(stringResource(R.string.action_usb_auto_confirm))
@@ -148,26 +159,5 @@ fun ConnectionSection(state: ConnectionUiState, actions: ConnectionActions) {
             stringResource(R.string.adb_help),
             style = MaterialTheme.typography.bodySmall,
         )
-    }
-}
-
-/** A titled switch with its explanation; both the connection and the diagnostic block use it. */
-@Composable
-internal fun SettingSwitch(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

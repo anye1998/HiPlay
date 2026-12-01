@@ -20,10 +20,8 @@ import com.shilapi.xcertplay.ui.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,9 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.ui.CardDivider
 import com.shilapi.xcertplay.ui.HiCarCard
 import com.shilapi.xcertplay.ui.HiCarIcons
 import com.shilapi.xcertplay.ui.MonoLine
@@ -108,6 +106,9 @@ internal fun HiCarSettingsScreen(
     speedStatus: HiCarSpeedStatus,
     mediaKeys: Boolean,
     onMediaKeys: (Boolean) -> Unit,
+    /** Whether the phone may ask this unit for its microphone; also on the session bar. */
+    microphone: Boolean,
+    onMicrophone: (Boolean) -> Unit,
     video: HiCarVideoSettings,
     onVideo: (HiCarVideoSettings) -> Unit,
     audio: HiCarAudioSettings,
@@ -115,6 +116,8 @@ internal fun HiCarSettingsScreen(
     onPreviewMedia: () -> Unit,
     onPreviewNavigation: () -> Unit,
     onClose: () -> Unit,
+    /** The installed build, for the About pane; read from the package, not from a constant. */
+    version: String,
     connection: @Composable ColumnScope.() -> Unit,
     diagnostics: @Composable ColumnScope.() -> Unit,
 ) {
@@ -145,6 +148,7 @@ internal fun HiCarSettingsScreen(
             } else {
                 Pane(
                     section = section,
+                    version = version,
                     windowMode = windowMode,
                     onWindowMode = onWindowMode,
                     overlay = overlay,
@@ -159,6 +163,8 @@ internal fun HiCarSettingsScreen(
                     onOpenSpeedDetail = { audioDetail = true },
                     mediaKeys = mediaKeys,
                     onMediaKeys = onMediaKeys,
+                    microphone = microphone,
+                    onMicrophone = onMicrophone,
                     video = video,
                     onVideo = onVideo,
                     audio = audio,
@@ -239,6 +245,7 @@ private fun SettingsRail(
 @Composable
 private fun Pane(
     section: SettingsSection,
+    version: String,
     windowMode: HiCarWindowMode,
     onWindowMode: (HiCarWindowMode) -> Unit,
     overlay: Boolean,
@@ -253,6 +260,8 @@ private fun Pane(
     onOpenSpeedDetail: () -> Unit,
     mediaKeys: Boolean,
     onMediaKeys: (Boolean) -> Unit,
+    microphone: Boolean,
+    onMicrophone: (Boolean) -> Unit,
     video: HiCarVideoSettings,
     onVideo: (HiCarVideoSettings) -> Unit,
     audio: HiCarAudioSettings,
@@ -292,15 +301,19 @@ private fun Pane(
                 onPreviewMedia = onPreviewMedia,
                 onPreviewNavigation = onPreviewNavigation,
                 onOpenDetail = onOpenSpeedDetail,
+                microphone = microphone,
+                onMicrophone = onMicrophone,
             )
 
             SettingsSection.KEYS -> {
-                SettingSwitch(
-                    title = stringResource(R.string.switch_media_keys_title),
-                    detail = stringResource(R.string.switch_media_keys_detail),
-                    checked = mediaKeys,
-                    onChange = onMediaKeys,
-                )
+                HiCarCard(padding = 0.dp) {
+                    SettingSwitch(
+                        title = stringResource(R.string.switch_media_keys_title),
+                        detail = stringResource(R.string.switch_media_keys_detail),
+                        checked = mediaKeys,
+                        onChange = onMediaKeys,
+                    )
+                }
                 Text(
                     stringResource(R.string.switch_media_keys_note),
                     style = MaterialTheme.typography.bodySmall,
@@ -310,13 +323,38 @@ private fun Pane(
 
             SettingsSection.CONNECTION -> connection()
             SettingsSection.DIAGNOSTICS -> diagnostics()
-            SettingsSection.ABOUT -> Text(
-                stringResource(R.string.about_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SettingsSection.ABOUT -> AboutPane(version = version)
         }
     }
+}
+
+/**
+ * The one page that says what this build is.
+ *
+ * The version is read from the installed package rather than a build constant, so a report quoted
+ * from this screen names the APK that is actually on the unit — which is the first thing anybody
+ * asks about a "it does not work" report.
+ */
+@Composable
+private fun AboutPane(version: String) {
+    HiCarCard(modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.about_version, version), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(R.string.about_pitch),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Text(
+        stringResource(R.string.about_body),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.about_license),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Where the picture sits, and what is drawn over it while a phone is connected. */
@@ -348,12 +386,7 @@ private fun DisplayPane(
             checked = overlay,
             onChange = onOverlay,
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(UiSize.border)
-                .background(hiCarColors.border),
-        )
+        CardDivider()
         SettingSwitch(
             title = stringResource(R.string.switch_edge_title),
             detail = stringResource(R.string.switch_edge_detail),
@@ -361,9 +394,12 @@ private fun DisplayPane(
             onChange = onEdge,
         )
         if (!overlay && !edge) {
+            CardDivider()
+            // Same left edge and the same 12 dp above and below as a switch row, so the warning
+            // reads as part of the card rather than as text squeezed against its border.
             Text(
                 stringResource(R.string.switch_both_off_note),
-                modifier = Modifier.padding(horizontal = UiSpace.group, vertical = UiSpace.row),
+                modifier = Modifier.padding(horizontal = UiSpace.group, vertical = UiSpace.tight),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -400,14 +436,17 @@ private fun AudioPane(
     onPreviewMedia: () -> Unit,
     onPreviewNavigation: () -> Unit,
     onOpenDetail: () -> Unit,
+    microphone: Boolean,
+    onMicrophone: (Boolean) -> Unit,
 ) {
-    SettingSwitch(
-        title = stringResource(R.string.switch_speed_volume_title),
-        detail = stringResource(R.string.switch_speed_volume_detail),
-        checked = speed.enabled,
-        onChange = { onSpeed(speed.copy(enabled = it)) },
-    )
-    HiCarCard {
+    HiCarCard(padding = 0.dp) {
+        SettingSwitch(
+            title = stringResource(R.string.switch_speed_volume_title),
+            detail = stringResource(R.string.switch_speed_volume_detail),
+            checked = speed.enabled,
+            onChange = { onSpeed(speed.copy(enabled = it)) },
+        )
+        CardDivider()
         SettingRow(
             title = stringResource(R.string.speed_curve_title),
             detail = stringResource(
@@ -419,15 +458,23 @@ private fun AudioPane(
         ) {
             TextButton(onClick = onOpenDetail) { Text(stringResource(R.string.action_detail_settings)) }
         }
-        MonoLine(
-            stringResource(
-                R.string.speed_now,
-                status.speedKmh,
-                speedSourceShort(status.source),
-                status.gainDb,
-            ),
-        )
+        CardDivider()
+        // Which lanes the curve touches is a setting of its own, one tap down — it was invisible
+        // here before, so a driver reading this page had no way to learn that guidance and calls
+        // can be left out of the boost.
+        SettingRow(
+            title = stringResource(R.string.label_gain_channels),
+            detail = speedLanes(speed),
+        ) {}
     }
+    MonoLine(
+        stringResource(
+            R.string.speed_now,
+            status.speedKmh,
+            speedSourceShort(status.source),
+            status.gainDb,
+        ),
+    )
     SectionTitle(stringResource(R.string.label_audio_channels))
     AudioChannels(
         audio = audio,
@@ -435,11 +482,39 @@ private fun AudioPane(
         onPreviewMedia = onPreviewMedia,
         onPreviewNavigation = onPreviewNavigation,
     )
+    // The session bar's microphone button only exists while the overlay is out, which it is not by
+    // default. Without this row the switch was unreachable on a unit that runs with the overlay off.
+    SectionTitle(stringResource(R.string.label_microphone))
+    HiCarCard(padding = 0.dp) {
+        SettingSwitch(
+            title = stringResource(R.string.switch_microphone_title),
+            detail = stringResource(R.string.switch_microphone_detail),
+            checked = microphone,
+            onChange = onMicrophone,
+        )
+    }
+    Text(
+        stringResource(R.string.switch_microphone_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Music always follows; guidance and calls are the two the driver may leave at their own level. */
+@Composable
+private fun speedLanes(speed: HiCarSpeedVolumeSettings): String {
+    val lanes = buildList {
+        add(stringResource(R.string.lane_music))
+        if (speed.navigationGain) add(stringResource(R.string.switch_gain_navigation))
+        if (speed.callGain) add(stringResource(R.string.switch_gain_call))
+    }
+    if (lanes.size == 1) return stringResource(R.string.lane_music_only)
+    return lanes.joinToString(stringResource(R.string.lane_separator))
 }
 
 /** The three sliders, the source and the two gain switches: the page behind 详细设置. */
 @Composable
-private fun SpeedDetailPane(
+internal fun SpeedDetailPane(
     speed: HiCarSpeedVolumeSettings,
     status: HiCarSpeedStatus,
     onChange: (HiCarSpeedVolumeSettings) -> Unit,
@@ -462,7 +537,154 @@ private fun SpeedDetailPane(
             }
             Text(stringResource(R.string.speed_detail_title), style = MaterialTheme.typography.headlineSmall)
         }
-        SpeedVolume(speed = speed, status = status, onChange = onChange)
+        // Everything below is editable whether or not the curve is switched on: the master switch
+        // lives one page up, and hiding the lanes behind it is what made "no guidance option here"
+        // a fair reading of this page. A driver tunes the curve before turning it on.
+        if (!speed.enabled) {
+            Text(
+                stringResource(R.string.speed_detail_inactive_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = hiCarColors.warn,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(UiSpace.group),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                SpeedCurve(speed = speed, onChange = onChange)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(UiSpace.group),
+            ) {
+                SectionTitle(stringResource(R.string.label_speed_source))
+                SegmentedRow(
+                    options = HiCarSpeedVolumeSettings.Source.entries.map { it to speedSourceTitle(it) },
+                    selected = speed.source,
+                    onSelect = { onChange(speed.copy(source = it)) },
+                )
+                HiCarCard(padding = 0.dp) {
+                    SettingSwitch(
+                        title = stringResource(R.string.switch_gain_navigation),
+                        detail = stringResource(R.string.detail_gain_navigation),
+                        checked = speed.navigationGain,
+                        onChange = { onChange(speed.copy(navigationGain = it)) },
+                    )
+                    CardDivider()
+                    SettingSwitch(
+                        title = stringResource(R.string.switch_gain_call),
+                        detail = stringResource(R.string.detail_gain_call),
+                        checked = speed.callGain,
+                        onChange = { onChange(speed.copy(callGain = it)) },
+                    )
+                }
+                SpeedStatusCard(status = status, source = speed.source)
+            }
+        }
+        Text(
+            stringResource(R.string.settings_speed_source_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.settings_location_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The three numbers, in the order they shape the curve. */
+@Composable
+private fun SpeedCurve(speed: HiCarSpeedVolumeSettings, onChange: (HiCarSpeedVolumeSettings) -> Unit) {
+    // Local state so a slider drag is smooth; every settle writes through to preferences.
+    var local by remember(speed) { mutableStateOf(speed) }
+    fun apply(next: HiCarSpeedVolumeSettings) {
+        local = next
+        onChange(next)
+    }
+
+    HiCarCard {
+        SliderRow(
+            label = stringResource(R.string.label_start_speed),
+            value = local.startKmh.toFloat(),
+            range = HiCarSpeedVolumeSettings.MIN_START_KMH.toFloat()..
+                HiCarSpeedVolumeSettings.MAX_START_KMH.toFloat(),
+            suffix = "km/h",
+            detail = stringResource(R.string.detail_start_speed),
+        ) { value ->
+            val start = value.roundToInt().toDouble()
+            // The ceiling has to stay above the start, or the curve's own check would throw.
+            apply(local.copy(startKmh = start, fullKmh = maxOf(local.fullKmh, start + 10.0)))
+        }
+
+        SliderRow(
+            label = stringResource(R.string.label_full_speed),
+            value = local.fullKmh.toFloat(),
+            range = HiCarSpeedVolumeSettings.MIN_FULL_KMH.toFloat()..
+                HiCarSpeedVolumeSettings.MAX_FULL_KMH.toFloat(),
+            suffix = "km/h",
+            detail = stringResource(R.string.detail_full_speed),
+        ) { value ->
+            apply(local.copy(fullKmh = maxOf(value.roundToInt().toDouble(), local.startKmh + 10.0)))
+        }
+
+        SliderRow(
+            label = stringResource(R.string.label_max_gain),
+            value = local.maxGainDb.toFloat(),
+            range = 0f..HiCarSpeedVolumeSettings.MAX_GAIN_DB.toFloat(),
+            suffix = "dB",
+            detail = stringResource(R.string.detail_max_gain),
+        ) { value ->
+            apply(local.copy(maxGainDb = value.roundToInt().toDouble()))
+        }
+    }
+}
+
+/**
+ * What the curve is doing right now, and why.
+ *
+ * The reading first, because it is the only line that changes; the two sentences under it say which
+ * half of the source is answering, which is what a driver checks when the volume "does not follow".
+ */
+@Composable
+private fun SpeedStatusCard(status: HiCarSpeedStatus, source: HiCarSpeedVolumeSettings.Source) {
+    HiCarCard {
+        MonoLine(
+            stringResource(
+                R.string.speed_now,
+                status.speedKmh,
+                speedSourceShort(status.source),
+                status.gainDb,
+            ),
+            color = if (status.running) MaterialTheme.colorScheme.primary else Color.Unspecified,
+        )
+        if (status.running) {
+            Text(
+                stringResource(R.string.speed_source_vehicle_line, vehicleLine(status, source)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.speed_source_location_prefix) + when {
+                    status.locationAvailable -> stringResource(R.string.speed_location_started)
+                    status.locationError != null -> status.locationError ?: ""
+                    source == HiCarSpeedVolumeSettings.Source.VEHICLE ->
+                        stringResource(R.string.speed_location_disabled_vehicle)
+                    else -> stringResource(R.string.speed_location_waiting)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                stringResource(R.string.speed_location_disabled),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -506,74 +728,6 @@ private fun VideoPane(video: HiCarVideoSettings, onChange: (HiCarVideoSettings) 
         stringResource(R.string.settings_video_help),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-/**
- * Sharpness and frame rate.
- *
- * Both are answered once, during the RTSP handshake, so unlike everything else on this page they do
- * not take effect until the next connection — which the note under them says, because a setting that
- * silently waits is a setting the driver will press twice.
- */
-@Composable
-private fun VideoQuality(video: HiCarVideoSettings, onChange: (HiCarVideoSettings) -> Unit) {
-    for (quality in HiCarVideoQuality.values()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onChange(video.copy(quality = quality)) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(
-                selected = video.quality == quality,
-                onClick = { onChange(video.copy(quality = quality)) },
-            )
-            Column {
-                Text(videoQualityTitle(quality), style = MaterialTheme.typography.bodyLarge)
-                Text(videoQualityDetail(quality), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-    Text(stringResource(R.string.label_frame_rate), style = MaterialTheme.typography.bodyLarge)
-    for (mode in HiCarFrameRateMode.values()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onChange(video.copy(frameRate = mode)) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(
-                selected = video.frameRate == mode,
-                onClick = { onChange(video.copy(frameRate = mode)) },
-            )
-            Column {
-                Text(frameRateTitle(mode), style = MaterialTheme.typography.bodyMedium)
-                Text(frameRateDetail(mode), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-    Text(stringResource(R.string.label_interface_scale), style = MaterialTheme.typography.bodyLarge)
-    for (scale in HiCarVideoSettingsStore.INTERFACE_SCALES) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onChange(video.copy(interfaceScale = scale)) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(
-                selected = video.interfaceScale == scale,
-                onClick = { onChange(video.copy(interfaceScale = scale)) },
-            )
-            Column {
-                Text(interfaceScaleTitle(scale), style = MaterialTheme.typography.bodyMedium)
-                Text(interfaceScaleDetail(scale), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-    Text(
-        stringResource(R.string.settings_video_help),
-        style = MaterialTheme.typography.bodySmall,
     )
 }
 
@@ -649,190 +803,13 @@ private fun ChannelRow(label: String, value: Int, onChange: (Int) -> Unit) {
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt()) },
             valueRange = 0f..HiCarAudioSettings.MAX_STREAM.toFloat(),
-            // 21 steps: automatic plus the twenty stream numbers a unit might use.
-            steps = HiCarAudioSettings.MAX_STREAM - 1,
+            // Continuous rather than ticked: twenty-one tick marks across the pane looked like a
+            // ruler, and the value is in the line above anyway. The rounding still lands on whole
+            // stream numbers.
         )
     }
 }
 
-/**
- * Music gain that follows the car's speed.
- *
- * The three numbers are the whole feature: below [HiCarSpeedVolumeSettings.startKmh] nothing is
- * added, the gain rises linearly to [HiCarSpeedVolumeSettings.maxGainDb] at
- * [HiCarSpeedVolumeSettings.fullKmh], and past that it stays there. The gain is applied to the music
- * channel's samples inside the receiver, so neither the head unit's nor the phone's volume is
- * touched — the driver's own volume setting keeps meaning what it says.
- */
-@Composable
-private fun SpeedVolume(
-    speed: HiCarSpeedVolumeSettings,
-    status: HiCarSpeedStatus,
-    onChange: (HiCarSpeedVolumeSettings) -> Unit,
-) {
-    // Local state so a slider drag is smooth; every settle writes through to preferences.
-    var local by remember(speed) { mutableStateOf(speed) }
-    fun apply(next: HiCarSpeedVolumeSettings) {
-        local = next
-        onChange(next)
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.switch_speed_volume_title), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(R.string.switch_speed_volume_detail),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Switch(
-            checked = local.enabled,
-            onCheckedChange = { apply(local.copy(enabled = it)) },
-        )
-    }
-
-    if (!local.enabled) {
-        Text(
-            stringResource(
-                R.string.speed_curve_summary,
-                local.startKmh.roundToInt(),
-                local.fullKmh.roundToInt(),
-                local.maxGainDb.roundToInt(),
-            ),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        return
-    }
-
-    SliderRow(
-        label = stringResource(R.string.label_start_speed),
-        value = local.startKmh.toFloat(),
-        range = HiCarSpeedVolumeSettings.MIN_START_KMH.toFloat()..
-            HiCarSpeedVolumeSettings.MAX_START_KMH.toFloat(),
-        suffix = "km/h",
-        detail = stringResource(R.string.detail_start_speed),
-    ) { value ->
-        val start = value.roundToInt().toDouble()
-        // The ceiling has to stay above the start, or the curve's own check would throw.
-        apply(local.copy(startKmh = start, fullKmh = maxOf(local.fullKmh, start + 10.0)))
-    }
-
-    SliderRow(
-        label = stringResource(R.string.label_full_speed),
-        value = local.fullKmh.toFloat(),
-        range = HiCarSpeedVolumeSettings.MIN_FULL_KMH.toFloat()..
-            HiCarSpeedVolumeSettings.MAX_FULL_KMH.toFloat(),
-        suffix = "km/h",
-        detail = stringResource(R.string.detail_full_speed),
-    ) { value ->
-        apply(local.copy(fullKmh = maxOf(value.roundToInt().toDouble(), local.startKmh + 10.0)))
-    }
-
-    SliderRow(
-        label = stringResource(R.string.label_max_gain),
-        value = local.maxGainDb.toFloat(),
-        range = 0f..HiCarSpeedVolumeSettings.MAX_GAIN_DB.toFloat(),
-        suffix = "dB",
-        detail = stringResource(R.string.detail_max_gain),
-    ) { value ->
-        apply(local.copy(maxGainDb = value.roundToInt().toDouble()))
-    }
-
-    Text(stringResource(R.string.label_gain_channels), style = MaterialTheme.typography.bodyLarge)
-    GainToggle(
-        title = stringResource(R.string.switch_gain_navigation),
-        detail = stringResource(R.string.detail_gain_navigation),
-        checked = local.navigationGain,
-        onChange = { apply(local.copy(navigationGain = it)) },
-    )
-    GainToggle(
-        title = stringResource(R.string.switch_gain_call),
-        detail = stringResource(R.string.detail_gain_call),
-        checked = local.callGain,
-        onChange = { apply(local.copy(callGain = it)) },
-    )
-
-    Text(stringResource(R.string.label_current_speed_source), style = MaterialTheme.typography.bodyLarge)
-    MonoLine(
-        stringResource(
-            R.string.speed_now,
-            status.speedKmh,
-            speedSourceShort(status.source),
-            status.gainDb,
-        ),
-        color = if (status.running) MaterialTheme.colorScheme.primary else Color.Unspecified,
-    )
-    Text(
-        stringResource(R.string.speed_source_vehicle_line, vehicleLine(status, local.source)),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        stringResource(R.string.speed_source_location_prefix) + when {
-            status.locationAvailable -> stringResource(R.string.speed_location_started)
-            status.locationError != null -> status.locationError ?: ""
-            local.source == HiCarSpeedVolumeSettings.Source.VEHICLE -> stringResource(R.string.speed_location_disabled_vehicle)
-            !status.running -> stringResource(R.string.speed_location_disabled)
-            else -> stringResource(R.string.speed_location_waiting)
-        },
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        stringResource(R.string.settings_speed_source_help),
-        style = MaterialTheme.typography.bodySmall,
-    )
-
-    Text(stringResource(R.string.label_speed_source), style = MaterialTheme.typography.bodyLarge)
-    val sources = listOf(
-        HiCarSpeedVolumeSettings.Source.AUTO to stringResource(R.string.speed_source_auto),
-        HiCarSpeedVolumeSettings.Source.VEHICLE to stringResource(R.string.speed_source_vehicle),
-        HiCarSpeedVolumeSettings.Source.LOCATION to stringResource(R.string.speed_source_location),
-    )
-    for ((source, label) in sources) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { apply(local.copy(source = source)) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = local.source == source, onClick = { apply(local.copy(source = source)) })
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-    Text(
-        stringResource(R.string.settings_location_help),
-        style = MaterialTheme.typography.bodySmall,
-    )
-}
-
-/**
- * One switch for a lane that follows the speed curve.
- *
- * It says what changes when it is on and what the driver loses when it is off; a bare "导航" next to
- * a switch would be read as an on/off for navigation itself.
- */
-@Composable
-private fun GainToggle(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
 
 /** What the car-bus half of the status means in one phrase. */
 @Composable
@@ -846,6 +823,16 @@ private fun vehicleLine(
     status.vehicleAvailable -> stringResource(R.string.vehicle_speed_read)
     else -> stringResource(R.string.vehicle_speed_waiting)
 }
+
+/** The three choices of where the speed comes from, in the order the page offers them. */
+@Composable
+private fun speedSourceTitle(source: HiCarSpeedVolumeSettings.Source): String = stringResource(
+    when (source) {
+        HiCarSpeedVolumeSettings.Source.AUTO -> R.string.source_auto_short
+        HiCarSpeedVolumeSettings.Source.VEHICLE -> R.string.source_vehicle_short
+        HiCarSpeedVolumeSettings.Source.LOCATION -> R.string.source_location_short
+    },
+)
 
 /** The source's name on its own, for the sentence above. */
 @Composable
