@@ -1,5 +1,14 @@
 # Unreleased — HiCar only
 
+- **The picture fills the screen again: the offer follows the window, not the panel.** On the car the
+  2026-12-04 log shows `offering 1920×1080` and `decoder output 1920×1088` on a window that is only
+  990 px tall — the head unit keeps a status strip of its own that hiding system bars does not
+  reclaim. A 16:9 picture contained in a 1.94 window leaves 86 px of black down each side. The
+  offer is now measured from the laid-out content box (falling back to `displayMetrics` minus visible
+  bar insets, then the panel), and `HiCarDisplaySize.ofCanvas` decides whether a smaller canvas is the
+  panel drawn small — keep 1080p and the dpi matches it — or the panel cut shorter — keep its shape,
+  `1920×990`. The diagnostic line now also prints the measured content size, so the next log says
+  which number was offered.
 - **Verified on the car on 2026-12-04 (0.2.42): wired HiCar runs end to end, and the microphone
   uplink carries speech.** BYD 宋Plus, Android 10: HiChain with the six-digit code, then 7200 H.264
   access units with zero dropped, AAC 48 kHz stereo downlink in two lanes (1008 + 1512), and nine

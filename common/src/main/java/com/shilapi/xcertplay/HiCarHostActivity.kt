@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
@@ -152,6 +153,17 @@ class HiCarHostActivity : ComponentActivity() {
     /** The window the picture lands in; kept so a restart can attach it again without recomposition. */
     private var videoView: TextureView? = null
     private var videoTexture: SurfaceTexture? = null
+
+    /**
+     * The area the picture may fill, in window pixels, as actually laid out.
+     *
+     * Zero until the first layout. Measured rather than computed because on this head unit the
+     * arithmetic and the screen disagree: with every system bar the app can hide hidden, the window
+     * is still 90 px shorter than the panel, and asking the phone for the panel's height is what put
+     * black bars down both sides of the picture (2026-12-04).
+     */
+    private var contentWidth = 0
+    private var contentHeight = 0
 
     /** Whether the car's microphone is offered; off unless the driver turns it on. */
     private var microphoneEnabled by mutableStateOf(false)
@@ -533,6 +545,12 @@ class HiCarHostActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(insets)
+                // Recorded, not recomposed: this is what the picture is allowed to fill, and the
+                // offer to the phone is derived from it.
+                .onSizeChanged { measured ->
+                    contentWidth = measured.width
+                    contentHeight = measured.height
+                }
                 .background(if (inSession) Color.Black else MaterialTheme.colorScheme.background),
         ) {
             if (inSession) {
@@ -1339,8 +1357,8 @@ class HiCarHostActivity : ComponentActivity() {
         // encode a picture this window then has to letterbox. The phone may still ignore the offer;
         // the decoder's output stays authoritative and the window follows it.
         val screen = realScreenPixels()
-        val content = contentPixels()
-        val requested = videoSettings.offerSize(HiCarDisplaySize(content[0], content[1]))
+        val content = contentArea()
+        val requested = videoSettings.offerSize(content)
         val window = resources.displayMetrics
         // The panel and the canvas the ROM lays apps out on can disagree (1600×900 for a 1920×1080
         // screen here), and `densityDpi` belongs to that canvas, not to the panel. Both numbers go
@@ -1358,7 +1376,9 @@ class HiCarHostActivity : ComponentActivity() {
         appendLog(
             "display: offering ${requested.width}×${requested.height} at $dpi dpi " +
                 "(panel ${screen[0]}×${screen[1]} @ ${window.densityDpi} dpi logical " +
-                "${window.widthPixels}×${window.heightPixels}, " +
+                "${window.widthPixels}×${window.heightPixels}, content " +
+                "${content.width}×${content.height} measured " +
+                "${if (contentWidth > 0) "yes" else "no"}, " +
                 "interface ${(videoSettings.interfaceScale * 100).toInt()}%, " +
                 "${requested.width * 160 / dpi}×${requested.height * 160 / dpi} dp)",
         )
@@ -1392,20 +1412,27 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     /**
-     * The pixels the picture may occupy under the current display mode.
+     * The rectangle the picture may occupy, in panel pixels.
      *
-     * `HiCarWindowMode` decides which bars stay visible, and a visible bar is *not* drawn over the
-     * picture: `Content()` pads the layout by the same inset, so the image is laid out in the smaller
-     * rectangle. That rectangle is what the phone has to encode for, which is why this is measured
-     * separately from the panel.
+     * Three measurements, in order of how much they can be trusted:
      *
-     * The insets come from the window, in pixels, so a landscape unit whose navigation bar sits on
-     * the side is handled by subtracting left/right as well as top/bottom. Before the first layout
-     * the insets are unknown and the panel is returned; a session cannot start before the start
-     * button exists, so in practice the measurement is always available.
+     * 1. the laid-out content box (`contentWidth`/`contentHeight`) — it already has this mode's
+     *    insets taken out and it also carries whatever the ROM keeps for its own bars, which is the
+     *    one thing the arithmetic below cannot see;
+     * 2. `resources.displayMetrics` minus the insets of the bars this mode leaves visible — the
+     *    answer before the first layout, and the same number as (1) in practice;
+     * 3. the panel, when the ROM answers nothing.
+     *
+     * Whichever it is, [HiCarDisplaySize.ofCanvas] decides whether that canvas is the panel drawn
+     * smaller (keep the panel's pixels) or the panel cut shorter (keep the canvas's shape).
      */
-    private fun contentPixels(): IntArray {
+    private fun contentArea(): HiCarDisplaySize {
         val panel = realScreenPixels()
+        val panelSize = HiCarDisplaySize(panel[0].coerceAtLeast(2), panel[1].coerceAtLeast(2))
+        if (contentWidth > 0 && contentHeight > 0) {
+            return HiCarDisplaySize.ofCanvas(contentWidth, contentHeight, panelSize)
+        }
+        val canvas = resources.displayMetrics
         val insets = runCatching { ViewCompat.getRootWindowInsets(window.decorView) }.getOrNull()
         val status = if (windowMode.showsStatusBar) {
             insets?.getInsets(WindowInsetsCompat.Type.statusBars())
@@ -1417,13 +1444,21 @@ class HiCarHostActivity : ComponentActivity() {
         } else {
             null
         }
+        // The insets come from the window, in pixels, so a landscape unit whose navigation bar sits
+        // on the side is handled by subtracting left/right as well as top/bottom.
         val horizontal = (status?.left ?: 0) + (status?.right ?: 0) +
             (navigation?.left ?: 0) + (navigation?.right ?: 0)
         val vertical = (status?.top ?: 0) + (status?.bottom ?: 0) +
             (navigation?.top ?: 0) + (navigation?.bottom ?: 0)
-        return intArrayOf(
-            (panel[0] - horizontal).coerceAtLeast(2),
-            (panel[1] - vertical).coerceAtLeast(2),
+        val base = if (canvas.widthPixels > 0 && canvas.heightPixels > 0) {
+            intArrayOf(canvas.widthPixels, canvas.heightPixels)
+        } else {
+            panel
+        }
+        return HiCarDisplaySize.ofCanvas(
+            (base[0] - horizontal).coerceAtLeast(2),
+            (base[1] - vertical).coerceAtLeast(2),
+            panelSize,
         )
     }
 

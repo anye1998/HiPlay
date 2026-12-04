@@ -89,6 +89,37 @@ class HiCarVideoAndTouchTest {
     }
 
     @Test
+    fun `a canvas that is the panel cut shorter keeps its own shape`() {
+        // The car keeps a 90 px strip of its own: the window is 1920×990 on a 1920×1080 panel. Offering
+        // the panel's height here is what made a phone encode 16:9 into a 1.94 window, and the picture
+        // came back with black bars down both sides (on the car, 2026-12-04).
+        val area = HiCarDisplaySize.ofCanvas(1920, 990, fullHd)
+        assertEquals(1920, area.width)
+        assertEquals(990, area.height)
+        // And the offer must keep that shape rather than snapping to the 16:9 steps.
+        assertEquals(area, HiCarVideoSettings().offerSize(area))
+    }
+
+    @Test
+    fun `a navigation bar only costs height, the width is kept`() {
+        val area = HiCarDisplaySize.ofCanvas(1920, 942, fullHd)
+        assertEquals(1920, area.width)
+        assertEquals(942, area.height)
+    }
+
+    @Test
+    fun `a canvas that is the panel drawn smaller keeps the panel's pixels`() {
+        // 1600×900 for a 1920×1080 panel is the 1.2 compatibility scale: same shape, so the offer stays
+        // 1080p and the declared dpi cancels the upscale instead of losing a fifth of the detail.
+        assertEquals(fullHd, HiCarDisplaySize.ofCanvas(1600, 900, fullHd))
+    }
+
+    @Test
+    fun `a canvas with nothing measured falls back to the panel`() {
+        assertEquals(fullHd, HiCarDisplaySize.ofCanvas(0, 0, fullHd))
+    }
+
+    @Test
     fun `a degenerate area falls back to the proven geometry`() {
         assertEquals(HiCarDisplaySize.BASE, HiCarDisplaySize.fitTo(0, -3, 1920, 1080))
         assertEquals(HiCarDisplaySize.BASE, HiCarDisplaySize.fitTo(1920, 1080, 0, 0))

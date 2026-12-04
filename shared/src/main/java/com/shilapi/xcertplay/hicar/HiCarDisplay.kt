@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.hicar
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -41,6 +42,9 @@ data class HiCarDisplaySize(val width: Int, val height: Int) {    init {
          */
         val BASE = HiCarDisplaySize(800, 480)
 
+        /** How far two aspect ratios may differ before they count as different shapes (1%). */
+        private const val SHAPE_TOLERANCE = 0.01
+
         /** 16:9 descending, so the offer is the largest one the screen can really show. */
         private val STEPS = listOf(
             FULL_HD,
@@ -81,6 +85,34 @@ data class HiCarDisplaySize(val width: Int, val height: Int) {    init {
             val scaledWidth = (width * limit).toInt().coerceAtLeast(2) and 1.inv()
             val scaledHeight = (height * limit).toInt().coerceAtLeast(2) and 1.inv()
             return HiCarDisplaySize(scaledWidth, scaledHeight)
+        }
+
+        /**
+         * The panel-pixel rectangle a canvas of [canvasWidth]×[canvasHeight] really covers.
+         *
+         * A ROM reports a smaller canvas than the panel for two opposite reasons, and they need
+         * opposite answers:
+         *
+         * - **the same shape, fewer pixels** (1600×900 for a 1920×1080 panel): everything is drawn
+         *   small and upscaled, so the offer keeps the panel's pixels and `declaredDpi` cancels the
+         *   scale — that is where the sharpness comes from;
+         * - **a different shape** (1920×990 for 1920×1080: the car keeps its own status strip): the
+         *   pixels per dp are already right and the window is simply 90 px shorter. Offering the
+         *   panel's 1080 height here makes the phone encode a 16:9 picture that this 1.94 window then
+         *   has to letterbox — black bars down both sides, reported from the car on 2026-12-04.
+         *
+         * The shape tells them apart: within [SHAPE_TOLERANCE] it is the first case. Otherwise the
+         * canvas keeps its own shape, widened to the panel's scale so nothing is thrown away.
+         */
+        fun ofCanvas(canvasWidth: Int, canvasHeight: Int, panel: HiCarDisplaySize): HiCarDisplaySize {
+            if (canvasWidth <= 0 || canvasHeight <= 0) return panel
+            val canvasAspect = canvasWidth.toDouble() / canvasHeight
+            val panelAspect = panel.aspect.toDouble()
+            if (abs(canvasAspect - panelAspect) <= panelAspect * SHAPE_TOLERANCE) return panel
+            val scale = panel.width.toDouble() / canvasWidth
+            val width = ((canvasWidth * scale).roundToInt()).coerceIn(2, panel.width) and 1.inv()
+            val height = ((canvasHeight * scale).roundToInt()).coerceIn(2, panel.height) and 1.inv()
+            return HiCarDisplaySize(width, height)
         }
 
         /**
