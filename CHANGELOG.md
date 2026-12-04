@@ -1,5 +1,19 @@
 # Unreleased — HiCar only
 
+- **The voice assistant's microphone path is rebuilt the way OpenHC does it.** Asking the phone for
+  the car's microphone used to end the whole session: the `mic1` handler required a four-step
+  handshake (`OPTIONS → cryptoswitch → SETUP → PLAY`) that this unit's phones do not perform, and
+  threw `HiCarWireException` on anything else — which the control channel treats as fatal, so the
+  picture went down with the microphone. It also pushed encrypted UDP datagrams at the phone's
+  `client_port` while the phone was dialling a `server_port` nothing was listening on. Now: the
+  trigger is answered with `200` and then our `OPTIONS` (`TCP: 1`, `Simple: 1`, PCM), `SETUP` opens
+  a real `ServerSocket` and the phone connects to it, and capture is 16 kHz mono PCM — no AAC
+  encoder, no UDP. Unrecognised messages are logged and left unanswered instead of thrown.
+  `HiCarMicPacketizer` writes RTP (PT 0, SSRC 0x44C, 90 kHz) with the twelve-byte fragment header in
+  the same encrypted record the downlink uses. The service is announced with OpenHC's shape
+  (`2005/2004/2003` empty, `2102` = PCM 16 kHz mono) instead of three numbers that meant nothing.
+  **Not verified on the car yet** — the emulator has no microphone routing; the log lines to look for
+  are in `docs/HICAR_AUDIO.md`.
 - **The speed page shows guidance and call gain without the master switch.** `车速音量` used to draw
   the master switch and then, with it off (the default), a single summary sentence — the three
   sliders, the source and the two gain switches were behind `if (!enabled) return`, so "there is no

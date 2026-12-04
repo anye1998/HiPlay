@@ -335,14 +335,26 @@ internal class HiCarDeviceBusiness(
             onLog("DMSDP speaker service announced: AAC, audio capability 2102=$capabilities")
         }
         if (bits and MASK_MICROPHONE != 0L && !microphoneAnnounced && microphoneReady()) {
+            // Same shape as the speaker: three empty strings, then the profile in 2102. The profile is
+            // what makes the phone ask for PCM 16 kHz mono; without it the phone picks its own default
+            // (AAC), which this uplink does not send. Key order matters on the wire, so it follows
+            // `DmsdpConfig.Mic` in OpenHC rather than this file's taste.
             replies.add(
                 packet(
                     HiCarCodes.DMSDP_COMMAND_SERVICE_ANNOUNCE,
-                    service(MICROPHONE_SERVICE_ID, 2, JSONObject().put("2003", "48000").put("2004", "1").put("2005", "12")),
+                    service(
+                        MICROPHONE_SERVICE_ID,
+                        2,
+                        JSONObject()
+                            .put("2005", "")
+                            .put("2004", "")
+                            .put("2003", "")
+                            .put("2102", MICROPHONE_PROFILE),
+                    ),
                 ),
             )
             microphoneAnnounced = true
-            onLog("DMSDP microphone service announced: AAC 48 kHz uplink")
+            onLog("DMSDP microphone service announced: PCM 16 kHz mono uplink")
         }
         return replies
     }
@@ -414,5 +426,16 @@ internal class HiCarDeviceBusiness(
         const val MASK_DISPLAY = 8L
         const val MASK_MICROPHONE = 2L
         const val MASK_SPEAKER = 4L
+
+        /**
+         * The microphone capability in `2102`: PCM only, 16 kHz, mono, 16 bit.
+         *
+         * `codecs` is a list of codec numbers (1 is PCM) and `channel` 16 means mono, 12 stereo. This
+         * is `MicProfile.PCM_16K_MONO.json` from OpenHC, which is what the phone on this unit follows
+         * when it decides what to ask for in `ParaAudio`; the uplink capture matches it exactly.
+         */
+        const val MICROPHONE_PROFILE =
+            "{\"codecs\":[1],\"currentVolume\":{\"a\":false},\"extendInfo\":{}," +
+                "\"profiles\":[{\"sampleRate\":16000,\"channel\":16,\"format\":1}],\"soundEffect\":0}"
     }
 }

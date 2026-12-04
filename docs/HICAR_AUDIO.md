@@ -328,3 +328,52 @@ range; using the SSRC` 就是我自己写下的错误证据。
 真要去掉这次跳动，只能给「搬音乐」加一个几百毫秒的宽限期、期间收到分流证据就取消——代价是不分流的手机上
 播报的第一个字仍留在媒体声道。在拿到「不分流手机」的实测样本之前不动它。
 
+
+## 2026-12-04：语音助手一喊，麦克风失败，HiCar 直接退出
+
+用户报的现象：在车上喊语音助手 → 手机提示"麦克风调用失败" → HiCar 自己退出。
+
+### 结论：麦克风这条路是按**另一份参考**写的，和这台车上的手机对不上
+
+原来的实现（注释写着 ported from huducat586/hicar-android-receiver）把上行当成"车机往手机的
+`client_port` 推加密 UDP 数据报"，并且用一个四步状态机（`OPTIONS → cryptoswitch → SETUP → PLAY`）
+要求手机照这个顺序来。这台车上的手机走的是 OpenHC 那条路（OpenHC 在车上跑通过有线），两者在四处不一样：
+
+| 环节 | OpenHC（车上验证过） | 原来的实现 | 后果 |
+| --- | --- | --- | --- |
+| 触发应答 | 先回 `200 OK`，再发车机自己的 `OPTIONS` | **不回声 200**，直接发 `OPTIONS` | 手机等 200，协商走不下去 |
+| 能力协商 | `TCP: 1`、`Fillp: 0`、`Codec: 0`（PCM）、`Simple: 1` | `TCP: 0`、`Codec: 0`、`Simple: 0` | 手机按 UDP 准备收端 |
+| 谁连谁 | SETUP 后车机开 **TCP 监听**，手机连进来，车机往这条连接写 | 车机开 **UDP socket**，往手机 `client_port` 发 | 手机去连 `server_port`，那儿根本没人在听 |
+| 设参 | 只回 200，参数照办 | 只认 `SampleRate=48000;ChannelNum=2;Codec=0` 的**整串相等** | 手机发 16000/1/1，落到 `else` **抛异常** |
+
+第四行是"HiCar 退出"的直接原因：`HiCarMicrophoneControl.receive` 抛出的 `HiCarWireException`
+会一路穿到 `serveStreams`，那里把它当成致命协议错误，`session?.close()` 随之执行——麦克风开不了，
+连带把画面和整条会话关掉。**麦克风失败绝不该杀会话。**
+
+### 改法（全部照 OpenHC）
+
+- `HiCarMicrophone`：不再有 UDP socket。`open()` 用 `ServerSocket(0, 1, ownerAddress)` 绑一个临时端口
+  （绑不上具体地址时退到通配），accept 后把加密帧写进这条 TCP 连接；手机连上即开始采集。
+- 采集改成 **16 kHz 单声道 16 位 PCM**（20 ms 一块，640 字节），音源优先 `VOICE_COMMUNICATION`、
+  退 `MIC`，系统有回声消除/降噪就打开。**不再用 AAC 编码器**——省掉车机上最容易缺的那一环。
+- 打包用 `HiCarMicPacketizer`：RTP（PT 0、SSRC 0x44C、90 kHz 时间戳）+ 12 字节分片头 + PCM，
+  最后一片置 marker；外壳仍是 `0xAB ‖ 长度 ‖ IV ‖ AES-CTR`，与下行同一种记录格式。
+- 服务声明改成 OpenHC 的形状：`2005/2004/2003` 三个空串 + `2102` 能力 JSON
+  （`codecs:[1]` 只给 PCM、16 kHz、`channel:16` 单声道、`format:1`）。原来的 `2003=48000/2004=1/2005=12`
+  在协议里没有对应含义，手机不会据此协商出我们能发的格式。
+- `HiCarMicrophoneControl` 重写成**宽容**版本：不认识的请求记一行日志、不回、**不抛**；
+  触发→200+OPTIONS（TCP:1/Simple:1）、SETUP→开监听并回 `server_port`、PLAY 只回 200、
+  TEARDOWN/CLOSE→回 200 并释放端口。`mic1` 这条路上已经没有 `HiCarWireException` 了。
+
+### 验证到哪一步
+
+- `HiCarMicrophoneControlTest` 7 例：触发应答顺序与 OPTIONS 字段、SETUP 回的 `server_port`、
+  重复 SETUP 复用端口、7 种"以前会抛异常"的畸形消息都不抛、麦克风关闭时回 403、
+  TEARDOWN 释放端口、PLAY 只回 200。
+- **没上车验证**：模拟器没有蓝牙、也没有麦克风路由，端到端只能到车上试。车上要看的日志行：
+  `DMSDP microphone service announced: PCM 16 kHz mono uplink`、
+  `microphone: uplink port N open, waiting for the phone to connect`、
+  `microphone: the phone connected to uplink port N`、
+  `microphone: 500 packet(s), ... ms of sound sent`。
+  如果卡在第一步（没有 announce），说明 `withMicrophone` 或录音权限没开；
+  卡在第二步（没有 port open），说明手机没发 SETUP，看它前面的 OPTIONS 应答与 `Simple` 头。

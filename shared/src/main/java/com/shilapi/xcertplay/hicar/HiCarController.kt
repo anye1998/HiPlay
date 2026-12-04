@@ -1605,13 +1605,12 @@ class HiCarController(
                 val created = HiCarMicrophone(
                     context = appContext,
                     owner = offer.ownerAddress,
-                    peerAddress = offer.clientAddress,
                     sessionKey = key,
                     active = { running.get() },
                     onLog = onLog,
                 )
                 microphone = created
-                handlers.add(HiCarMicrophoneControl(created))
+                handlers.add(HiCarMicrophoneControl(created, onLog))
                 microphoneReady = true
             } catch (failure: IOException) {
                 onLog("microphone: uplink could not open (${failure.javaClass.simpleName}); the picture continues")
