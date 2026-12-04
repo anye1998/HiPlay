@@ -1,5 +1,21 @@
 # Unreleased — HiCar only
 
+- **Verified on the car on 2026-12-04 (0.2.42): wired HiCar runs end to end, and the microphone
+  uplink carries speech.** BYD 宋Plus, Android 10: HiChain with the six-digit code, then 7200 H.264
+  access units with zero dropped, AAC 48 kHz stereo downlink in two lanes (1008 + 1512), and nine
+  microphone sessions of which two delivered a full ten seconds of speech at peak 22250 and 16254.
+  The first session's socket was closed by the phone and the log said `capture ended (Socket closed);
+  the picture continues` — the picture really did continue. On-car self-test:
+  `峰值 30813/32767，92% 实时，… AAC 编码可用（16 kHz，8 帧）`, which also settles that this ROM has
+  an AAC encoder. Evidence in `docs/HICAR_MIC_RESEARCH.md` §11.
+- **The heartbeat line no longer says "waiting for the phone" while a session is up.** A four-minute
+  stretch of that log read `HiCar waiting for the phone: 120s, connections=2 …` while 7200 frames
+  were being rendered. The first word now follows `connections`: `waiting for the phone` when nothing
+  is connected, `HiCar session up` when something is.
+- **`RESETUP` says why it is unanswered.** The car log shows the phone sends it after closing the
+  first uplink socket; OpenHC leaves it unhandled too, and the phone starts a fresh session two lines
+  later. The message no longer reads like an unimplemented gap, and the comment records that inventing
+  a reply is the bigger risk.
 - **A format restated before `SETUP` is answered and applied.** Phones correct themselves between
   the trigger and `SETUP`; that `SET_PARAMETER` was being dropped by the "is this session open" gate,
   so the phone was then sent the format it had just replaced. It is now handled before the gate —

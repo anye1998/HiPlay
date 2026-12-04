@@ -395,3 +395,14 @@ range; using the SSRC` 就是我自己写下的错误证据。
   校验 RTP 与分片头，另含立体声上混、TEARDOWN、以及「要 AAC 但没有编码器时会话不挂」四例。
 
 细节、fork 盘点与上车验收清单见 `docs/HICAR_MIC_RESEARCH.md`。
+
+## 2026-12-04（0.2.42 实测）：麦克风在车上通了
+
+`docs/HICAR_MIC_RESEARCH.md` 第十一节是完整证据。结论三句：
+
+- 9 次语音助手会话全部走完「触发 → 200 + OPTIONS → SETUP → 手机连 TCP 端口」；其中 2 次送满
+  10 秒人声（峰值 22250 / 16254），另外 6 次是手机探活、只发一块就关（峰值 4–191）。
+- 首次会话的连接被手机关掉后，日志是 `capture ended (Socket closed); the picture continues` ——
+  **画面与下行声音都没受影响**，0.2.40 立的那条规矩生效了。
+- 车上自检：`峰值 30813/32767，92% 实时，音源 VOICE_COMMUNICATION；AAC 编码可用（16 kHz，8 帧）`。
+  顺带确认这台 ROM 有 AAC 编码器；这台手机不要求 AAC，所以压缩上行仍未在真机跑过。

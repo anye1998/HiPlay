@@ -110,7 +110,15 @@ internal class HiCarMicrophoneControl(
             // Capture starts when the phone's connection arrives, so a PLAY is only acknowledged.
             startLine.startsWith("PLAY ") && body.isEmpty() -> replies.add(response("200 OK", cseq, id))
             startLine.startsWith("GET_PARAMETER ") && body.isEmpty() -> replies.add(response("200 OK", cseq, id))
-            else -> onLog("microphone: ${startLine.take(40)} is not implemented; left unanswered")
+            // Deliberately silent, and said so: OpenHC — verified on this car — answers neither
+            // RESETUP nor any other method outside the profile below, and a phone that wants the
+            // stream again starts from the trigger with a new session. Answering invented replies is
+            // how a working handshake gets broken; the 2026-12-04 car log shows a RESETUP followed by
+            // a fresh trigger two lines later, and the stream ran.
+            else -> onLog(
+                "microphone: ${startLine.take(40)} is outside the profile and left unanswered" +
+                    " (the phone starts a new session when it wants the stream)",
+            )
         }
         return replies
     }

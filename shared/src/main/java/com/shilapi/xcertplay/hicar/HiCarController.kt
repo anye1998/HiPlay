@@ -1840,11 +1840,17 @@ class HiCarController(
     }
 
     /**
-     * Says, once every 30 seconds, that the receiver is up and nobody has connected.
+     * Says, once every 30 seconds, that the receiver is up — and, when nothing has connected, that
+     * nobody has.
      *
      * Without it an exported log ends at "listeners started" and reads the same whether the phone
      * never tried, tried and failed before RFCOMM, or the receiver had already died. Those need
      * different next steps, so the log has to tell them apart.
+     *
+     * It keeps ticking during a live session, which is what the video and audio counters alone cannot
+     * say: a 2026-12-04 log printed "waiting for the phone … connections=2" for four minutes while
+     * 7200 access units were being rendered, so the first word of the line is now decided by whether
+     * anything is connected.
      */
     private fun startWaitingHeartbeat(round: Int) {
         thread("hicar-wait") {
@@ -1859,8 +1865,10 @@ class HiCarController(
                 }
                 if (!running.get() || generation != round) return@thread
                 val seconds = (System.nanoTime() - startedAt) / 1_000_000_000
+                val live = connections.get()
                 onLog(
-                    "HiCar waiting for the phone: ${seconds}s, connections=$connections, " +
+                    (if (live > 0) "HiCar session up" else "HiCar waiting for the phone") +
+                        ": ${seconds}s, connections=$live, " +
                         "advertising=${if (advertiser != null) "on" else "off"}, " +
                         "listeners=${if (services != null) "open" else "closed"}, " +
                         "discoverable=${discoverableState()}, " +
