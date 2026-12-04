@@ -119,6 +119,74 @@ class HiCarVideoAndTouchTest {
         assertEquals(fullHd, HiCarDisplaySize.ofCanvas(0, 0, fullHd))
     }
 
+    // ------------------------------------------------------- what the window reports
+
+    private fun area(
+        boxWidth: Int,
+        boxHeight: Int,
+        insetsKnown: Boolean = true,
+        barsWanted: Boolean = true,
+        insetVertical: Int = 138,
+        canvas: HiCarDisplaySize = HiCarDisplaySize(1920, 990),
+    ) = HiCarDisplaySize.contentArea(
+        panel = fullHd,
+        canvas = canvas,
+        boxWidth = boxWidth,
+        boxHeight = boxHeight,
+        insetHorizontal = 0,
+        insetVertical = insetVertical,
+        insetsKnown = insetsKnown,
+        barsWanted = barsWanted,
+    )
+
+    @Test
+    fun `the car's working run is reproduced exactly`() {
+        // 2026-12-04 22:08: status bar and navigation bar kept, content area 942 of a 1080 panel.
+        val measured = area(boxWidth = 1920, boxHeight = 942)
+        assertEquals(HiCarDisplaySize(1920, 942), measured.size)
+        assertTrue(measured.source.startsWith("box"))
+        // And that is what is offered, not a 16:9 step.
+        assertEquals(HiCarDisplaySize(1920, 942), HiCarVideoSettings().offerSize(measured.size))
+    }
+
+    @Test
+    fun `the car's broken run falls back to the canvas and says so`() {
+        // 2026-12-04 22:16: the start beat the first layout, so there was no box and no inset. The
+        // panel alone is the one answer that is certainly wrong here; displayMetrics already excludes
+        // the strip the car keeps, and the line says which number was used.
+        val unmeasured = area(boxWidth = 0, boxHeight = 0, insetsKnown = false)
+        assertEquals(HiCarDisplaySize(1920, 990), unmeasured.size)
+        assertTrue(unmeasured.source.contains("displayMetrics"))
+    }
+
+    @Test
+    fun `a box that claims the whole panel is trusted once insets were readable`() {
+        // Full screen mode, or a ROM that hands the whole panel to the app: nothing is padded, so the
+        // box is right and the offer is 1080p.
+        val full = area(boxWidth = 1920, boxHeight = 1080, barsWanted = false)
+        assertEquals(fullHd, full.size)
+    }
+
+    @Test
+    fun `a box measured before the insets arrived is not trusted`() {
+        // Same numbers as the full-screen case above, but this mode keeps a bar and no inset was ever
+        // readable: the layout padded by nothing, and believing it would offer the panel again.
+        val stale = area(boxWidth = 1920, boxHeight = 1080, insetsKnown = false)
+        assertEquals(HiCarDisplaySize(1920, 990), stale.size)
+        assertTrue(stale.source.contains("displayMetrics"))
+    }
+
+    @Test
+    fun `a compatible canvas still gets the panel's pixels`() {
+        // 1600×900 window on a 1920×1080 panel: the same shape drawn small, so nothing is thrown away.
+        val scaled = area(
+            boxWidth = 1600,
+            boxHeight = 900,
+            canvas = HiCarDisplaySize(1600, 900),
+        )
+        assertEquals(fullHd, scaled.size)
+    }
+
     @Test
     fun `a degenerate area falls back to the proven geometry`() {
         assertEquals(HiCarDisplaySize.BASE, HiCarDisplaySize.fitTo(0, -3, 1920, 1080))

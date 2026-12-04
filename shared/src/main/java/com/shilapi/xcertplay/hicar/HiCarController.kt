@@ -255,9 +255,43 @@ class HiCarController(
     @Volatile
     private var displayDpi: Int = HiCarDisplaySize.densityFor(HiCarDisplaySize.BASE.width)
 
-    /** The pair as one value, for whatever needs to describe the screen. */
-    private val display: HiCarDisplayGeometry
-        get() = HiCarDisplayGeometry(displaySize, displayDpi)
+    /**
+     * Where the geometry is asked for the first time, instead of being handed over at start.
+     *
+     * It depends on the layout — how much of the panel the visible bars leave — and a start woken by
+     * the cable can run before the first frame, when the layout still looks like the whole panel
+     * (2026-12-04: 1920×1080 offered to a 1920×942 area, black bars down both sides). The phone asks
+     * a second or more later, because it still has to connect, authenticate and open DMSDP, so
+     * resolving there is what makes the answer the measured one.
+     */
+    private var displaySource: (() -> HiCarDisplayGeometry)? = null
+
+    /**
+     * The geometry the phone is told, resolved on first use and kept for the rest of the session.
+     *
+     * First use wins so `his_video_formats` and the DMSDP display service cannot disagree, and so a
+     * window that is re-measured mid-session does not change a number the phone has already read.
+     */
+    private fun resolvedDisplay(): HiCarDisplayGeometry = synchronized(this) {
+        displaySource?.let { source ->
+            displaySource = null
+            val value = source()
+            displaySize = value.size
+            displayDpi = value.dpi
+            input.setDisplaySize(value.size.width, value.size.height)
+        }
+        HiCarDisplayGeometry(displaySize, displayDpi)
+    }
+
+    /**
+     * Hands over a way to compute the geometry rather than the geometry itself.
+     *
+     * The only way in, deliberately: a second setter that takes a value computed earlier is how the
+     * screen ends up offering a size it did not measure (2026-12-04).
+     */
+    fun setDisplaySource(source: () -> HiCarDisplayGeometry) {
+        synchronized(this) { displaySource = source }
+    }
 
     /** Touches and keys for the phone; only the current HiSight session ever attaches to it. */
     private val input = HiCarInputRouter()
@@ -624,29 +658,6 @@ class HiCarController(
         videoSink().onDisplaySize = { width, height ->
             input.setDisplaySize(width, height)
             listener(width, height)
-        }
-    }
-
-    /**
-     * The geometry offered to the phone.
-     *
-     * Set from the screen this receiver is presented on, before [start]. 1080p is the ceiling; the
-     * decoder's output is authoritative afterwards, so this only decides what is asked for.
-     */
-    fun setDisplaySize(size: HiCarDisplaySize) = setDisplayGeometry(HiCarDisplayGeometry(size, displayDpi))
-
-    /**
-     * The geometry announced to the phone, canvas and density together.
-     *
-     * Set from the screen this receiver is presented on, before [start]. The canvas decides what the
-     * phone encodes; the density decides how large it draws everything inside that canvas, which is
-     * the difference between "the same size as the car's menus" and "every icon twice as big".
-     */
-    fun setDisplayGeometry(geometry: HiCarDisplayGeometry) {
-        synchronized(this) {
-            displaySize = geometry.size
-            displayDpi = geometry.dpi
-            input.setDisplaySize(geometry.size.width, geometry.size.height)
         }
     }
 
@@ -1372,7 +1383,7 @@ class HiCarController(
         onAudioFocus = { split, request, route, multiPolicy ->
             speakerSession?.onPhoneAudioFocus(split, request, route, multiPolicy)
         },
-        geometry = { display },
+        geometry = { resolvedDisplay() },
     )
 
     /**
@@ -1796,6 +1807,8 @@ class HiCarController(
             onLog("HiSight: no session key; refusing to dial the phone's video port")
             return
         }
+        // Resolved here rather than at start: see [displaySource].
+        val shown = resolvedDisplay()
         val client = HiCarHiSightClient(
             owner = offer.ownerAddress,
             peer = offer.clientAddress,
@@ -1808,8 +1821,8 @@ class HiCarController(
                 report(HiCarStatus.Streaming)
                 notifyKeysReady()
             },
-            displaySize = displaySize,
-            displayDpi = displayDpi,
+            displaySize = shown.size,
+            displayDpi = shown.dpi,
             videoSettings = videoOffer,
             refreshHz = refreshHz,
             onKeyInputSelected = { selected ->

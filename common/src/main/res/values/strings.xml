@@ -153,7 +153,7 @@
     <string name="settings_intro">这里的改动立即生效：改显示方式，画面会重新缩放；改车速音量，正在播放的音乐马上按新参数处理，不需要断开重连。</string>
     <string name="section_display">显示</string>
     <string name="settings_display_help">画面始终按手机的宽高比等比缩放，不会被拉伸。保留系统栏时，画面会被挤小一点，但不会被系统栏盖住。</string>
-    <string name="settings_video_negotiation_help">手机的画面尺寸是在连接建立时一次性谈定的（RTSP 握手里的 his_video_formats），这个协议没有「现在换一个尺寸重编」的消息，所以连接中开关系统栏只会重新排布窗口、等比缩放，不会让手机重新编码。下次连接会按当前剩余区域协商（例如打开状态栏后是 1920×1032，而不是 16:9 的 1920×1080）；手机如果坚持自己的比例，仍然会留一点黑边。</string>
+    <string name="settings_video_negotiation_help">手机的画面尺寸是在连接建立时一次性谈定的（RTSP 握手里的 his_video_formats），这个协议没有「现在换一个尺寸重编」的消息，所以连接中开关系统栏只会重新排布窗口、等比缩放，不会让手机重新编码。下次连接会按当前剩余区域协商（这台车打开状态栏和导航栏后是 1920×942，而不是 16:9 的 1920×1080）；手机如果坚持自己的比例，仍然会留一点黑边。</string>
     <string name="action_reapply_display">按当前区域重新取画面（会重连）</string>
     <string name="settings_reapply_warning">会停止并重新开始接收端，手机上正在播放的声音和通话会中断，已配对的手机会自动回连。</string>
     <string name="switch_edge_title">从画面最底部边缘唤出</string>

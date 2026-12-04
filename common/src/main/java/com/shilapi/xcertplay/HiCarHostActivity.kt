@@ -169,8 +169,22 @@ class HiCarHostActivity : ComponentActivity() {
     /** Set once the deferred start has run, so the layout and the grace timer cannot both start it. */
     private var sessionBegan = false
 
+    /**
+     * The bar insets of the last layout, in pixels, and whether they were ever readable.
+     *
+     * Cached from the layout, not read where they are used: the size is resolved on the controller's
+     * thread when the phone asks (see [displayGeometry]), and touching a view from there is how a
+     * diagnostic turns into a crash.
+     */
+    private var insetHorizontal = 0
+    private var insetVertical = 0
+    private var insetsKnown = false
+
     /** Where the last [contentArea] answer came from; only the diagnostic line reads it. */
-    private var contentSource = "panel"
+    @Volatile private var contentSource = "panel"
+
+    /** What [beginSession] decided, so a re-measurement can be reported as a change. */
+    @Volatile private var decidedDisplay: HiCarDisplayGeometry? = null
 
     /** Whether the car's microphone is offered; off unless the driver turns it on. */
     private var microphoneEnabled by mutableStateOf(false)
@@ -557,6 +571,7 @@ class HiCarHostActivity : ComponentActivity() {
                 .onSizeChanged { measured ->
                     contentWidth = measured.width
                     contentHeight = measured.height
+                    recordBarInsets()
                 }
                 .background(if (inSession) Color.Black else MaterialTheme.colorScheme.background),
         ) {
@@ -1385,10 +1400,51 @@ class HiCarHostActivity : ComponentActivity() {
     private fun beginSession(next: HiCarController, wireless: Boolean) {
         if (sessionBegan || !running || controller !== next) return
         sessionBegan = true
-        // The area the picture will really occupy, not the whole panel: with a status or navigation
-        // bar left visible the window is shorter, and offering the panel's 16:9 would make the phone
-        // encode a picture this window then has to letterbox. The phone may still ignore the offer;
-        // the decoder's output stays authoritative and the window follows it.
+        // Decided here so the log records what this session was planned for, even if the phone never
+        // connects — and re-decided by the controller the first time the phone actually asks, which
+        // is seconds later, after the frame this start may have beaten (see setDisplaySource).
+        val decided = displayGeometry()
+        decidedDisplay = decided
+        next.setDisplaySource { currentDisplay() }
+        // Until the phone's first frame arrives the window is shaped from the area itself.
+        videoAspect = decided.size.aspect
+        next.start(wireless)
+        // A run started from the button begins while this window is already up; the cable is told so
+        // once, because a USB permission prompt needs a visible caller on this car.
+        next.setHostVisible(windowVisible)
+        // The view already exists on this screen; attach it so the first frame has somewhere to go.
+        attachVideo()
+    }
+
+    /**
+     * The geometry at the moment the phone asks for it, with a line if the screen has changed.
+     *
+     * The screen can be re-measured between the start and the phone's request — a bar that arrived
+     * late, a rotation — and a silent difference is exactly what makes a picture letterbox for no
+     * apparent reason. The first decision is already in the log; this only adds the correction.
+     */
+    private fun currentDisplay(): HiCarDisplayGeometry {
+        val now = displayGeometry()
+        val before = decidedDisplay
+        if (before != null && (before.size != now.size || before.dpi != now.dpi)) {
+            runOnUiThread {
+                appendLog(
+                    "display: the screen measured ${now.size.width}×${now.size.height} by the time " +
+                        "the phone asked (was ${before.size.width}×${before.size.height}); " +
+                        "offering the newer one",
+                )
+            }
+        }
+        return now
+    }
+
+    /**
+     * Measures the area, picks the offer and writes the one line that explains it.
+     *
+     * Called by the controller when the phone first needs the geometry, which can be on a worker
+     * thread — hence the log going through the UI thread like every other line.
+     */
+    private fun displayGeometry(): HiCarDisplayGeometry {
         val screen = realScreenPixels()
         val content = contentArea()
         val requested = videoSettings.offerSize(content)
@@ -1404,22 +1460,15 @@ class HiCarHostActivity : ComponentActivity() {
             densityDpi = window.densityDpi,
         )
         val dpi = spec.declaredDpi(requested, videoSettings.interfaceScale)
-        next.setDisplayGeometry(HiCarDisplayGeometry(requested, dpi))
-        videoAspect = requested.aspect
-        appendLog(
+        val line =
             "display: offering ${requested.width}×${requested.height} at $dpi dpi " +
                 "(panel ${screen[0]}×${screen[1]} @ ${window.densityDpi} dpi logical " +
                 "${window.widthPixels}×${window.heightPixels}, content " +
                 "${content.width}×${content.height} from $contentSource, " +
                 "interface ${(videoSettings.interfaceScale * 100).toInt()}%, " +
-                "${requested.width * 160 / dpi}×${requested.height * 160 / dpi} dp)",
-        )
-        next.start(wireless)
-        // A run started from the button begins while this window is already up; the cable is told so
-        // once, because a USB permission prompt needs a visible caller on this car.
-        next.setHostVisible(windowVisible)
-        // The view already exists on this screen; attach it so the first frame has somewhere to go.
-        attachVideo()
+                "${requested.width * 160 / dpi}×${requested.height * 160 / dpi} dp)"
+        runOnUiThread { appendLog(line) }
+        return HiCarDisplayGeometry(requested, dpi)
     }
 
     /**
@@ -1444,72 +1493,61 @@ class HiCarHostActivity : ComponentActivity() {
     }
 
     /**
-     * The rectangle the picture may occupy, in panel pixels.
+     * Reads the insets this mode leaves visible, once per layout, on the UI thread.
      *
-     * Three measurements, in order of how much they can be trusted:
-     *
-     * 1. the laid-out content box (`contentWidth`/`contentHeight`) — it already has this mode's
-     *    insets taken out and it also carries whatever the ROM keeps for its own bars, which is the
-     *    one thing the arithmetic below cannot see;
-     * 2. `resources.displayMetrics` minus the insets of the bars this mode leaves visible — the
-     *    answer before the first layout, and the same number as (1) in practice;
-     * 3. the panel, when the ROM answers nothing.
-     *
-     * Whichever it is, [HiCarDisplaySize.ofCanvas] decides whether that canvas is the panel drawn
-     * smaller (keep the panel's pixels) or the panel cut shorter (keep the canvas's shape).
+     * The insets come from the window, in pixels, so a landscape unit whose navigation bar sits on
+     * the side is handled by adding left/right as well as top/bottom. A null answer is remembered as
+     * such: it means the window has not been laid out yet, which is a different thing from "no bars".
      */
-    private fun contentArea(): HiCarDisplaySize {
-        val panel = realScreenPixels()
-        val panelSize = HiCarDisplaySize(panel[0].coerceAtLeast(2), panel[1].coerceAtLeast(2))
-        // The measured box is the truth — unless it claims the whole panel while this mode keeps a
-        // bar on screen. That combination means the layout ran before the window reported its insets,
-        // so `Content()` padded by nothing; trusting it would offer the panel again, which is the bug
-        // this whole function exists to avoid. Fall through to the estimate in that case.
-        val boxFillsPanel = contentWidth >= panelSize.width && contentHeight >= panelSize.height
-        val barsWanted = windowMode.showsStatusBar || windowMode.showsNavigationBar
-        if (contentWidth > 0 && contentHeight > 0 && !(barsWanted && boxFillsPanel)) {
-            contentSource = "box ${contentWidth}×$contentHeight"
-            return HiCarDisplaySize.ofCanvas(contentWidth, contentHeight, panelSize)
-        }
-        val canvas = resources.displayMetrics
+    private fun recordBarInsets() {
         val insets = runCatching { ViewCompat.getRootWindowInsets(window.decorView) }.getOrNull()
+        insetsKnown = insets != null
+        if (insets == null) {
+            insetHorizontal = 0
+            insetVertical = 0
+            return
+        }
         val status = if (windowMode.showsStatusBar) {
-            insets?.getInsets(WindowInsetsCompat.Type.statusBars())
+            insets.getInsets(WindowInsetsCompat.Type.statusBars())
         } else {
             null
         }
         val navigation = if (windowMode.showsNavigationBar) {
-            insets?.getInsets(WindowInsetsCompat.Type.navigationBars())
+            insets.getInsets(WindowInsetsCompat.Type.navigationBars())
         } else {
             null
         }
-        // The insets come from the window, in pixels, so a landscape unit whose navigation bar sits
-        // on the side is handled by subtracting left/right as well as top/bottom.
-        val horizontal = (status?.left ?: 0) + (status?.right ?: 0) +
+        insetHorizontal = (status?.left ?: 0) + (status?.right ?: 0) +
             (navigation?.left ?: 0) + (navigation?.right ?: 0)
-        val vertical = (status?.top ?: 0) + (status?.bottom ?: 0) +
+        insetVertical = (status?.top ?: 0) + (status?.bottom ?: 0) +
             (navigation?.top ?: 0) + (navigation?.bottom ?: 0)
-        // With the bars drawn inside our own window (`decorFitsSystemWindows = false`) the window is
-        // the whole panel, so the insets are subtracted from the panel. When they are not available
-        // yet — a start that ran before the first layout — the panel is the wrong base: on this head
-        // unit `displayMetrics` already reports the area the car leaves to apps (1920×990 of a
-        // 1920×1080 panel), which is a far better guess than the panel itself.
-        val base = when {
-            insets != null -> panel
-            canvas.widthPixels > 0 && canvas.heightPixels > 0 ->
-                intArrayOf(canvas.widthPixels, canvas.heightPixels)
-            else -> panel
-        }
-        contentSource = if (insets != null) {
-            "panel minus ${horizontal}×$vertical"
-        } else {
-            "displayMetrics ${base[0]}×${base[1]} (no insets yet)"
-        }
-        return HiCarDisplaySize.ofCanvas(
-            (base[0] - horizontal).coerceAtLeast(2),
-            (base[1] - vertical).coerceAtLeast(2),
-            panelSize,
+    }
+
+    /**
+     * The rectangle the picture may occupy, in panel pixels.
+     *
+     * All the deciding happens in [HiCarDisplaySize.contentArea], which is pure and therefore
+     * testable against the numbers this car actually reported; this only gathers the four sources it
+     * needs — the panel, the ROM's canvas, the measured box, and the bar insets cached at layout.
+     */
+    private fun contentArea(): HiCarDisplaySize {
+        val panel = realScreenPixels()
+        val metrics = resources.displayMetrics
+        val area = HiCarDisplaySize.contentArea(
+            panel = HiCarDisplaySize(panel[0].coerceAtLeast(2), panel[1].coerceAtLeast(2)),
+            canvas = HiCarDisplaySize(
+                metrics.widthPixels.coerceAtLeast(2),
+                metrics.heightPixels.coerceAtLeast(2),
+            ),
+            boxWidth = contentWidth,
+            boxHeight = contentHeight,
+            insetHorizontal = insetHorizontal,
+            insetVertical = insetVertical,
+            insetsKnown = insetsKnown,
+            barsWanted = windowMode.showsStatusBar || windowMode.showsNavigationBar,
         )
+        contentSource = area.source
+        return area.size
     }
 
     /**

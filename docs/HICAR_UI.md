@@ -540,6 +540,28 @@ HiSight: decoder output 1920×1088
 
 诊断行同时写出内容区尺寸和它的来源，下次一眼能看出报的是哪个数、以及这个数可不可信。
 
+### 0.2.46–0.2.47：把「什么时候量」也定死
+
+等一帧仍然可能量到"还没加 padding"的 Box（insets 也可能晚一帧才到）。所以尺寸不再在启动时定格：
+
+- 启动时算一次并写进日志（`display: offering … (content … from box …)`），**日志里能看到这次会话打算报多少**，
+  哪怕手机没连上；
+- 控制器**第一次真正需要它时**（手机来要显示服务 / 要视频能力时）再量一次——那时早已布局完成；
+- 若两次不一致，多写一行 `display: the screen measured … by the time the phone asked (was …)`。
+
+### 在模拟器上验证过的数字（不是推算）
+
+MuMu，`wm size 1066x523`、`wm density 160`，同一份 APK：
+
+| 显示模式 | 日志 | 说明 |
+| --- | --- | --- |
+| 状态栏 + 导航栏 | `content 1066×498 from box 1066×499` → `offering 1066×498` | 量到的 Box 比窗口少一条 24 px 状态栏；offer 跟随它 |
+| 全屏 | `content 1066×523 from box 1066×523` → `offering 1066×522` | 不保留栏时一点不减；522 是 523 向下取偶（H.264 要偶数边） |
+
+两个方向都对，而且 `from box` 说明走的是量到的数，不是算术。车上那组数字（1920×1080 / insets 138 / 942）
+由单测 `the car's working run is reproduced exactly` 与 `the car's broken run falls back to the canvas and says so`
+逐字复现。
+
 ### 边界
 
 - 换显示模式后要**断开重连一次**才会重新报尺寸：`his_video_formats` 只在协商时发一次，中途改不重谈。

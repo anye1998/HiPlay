@@ -116,6 +116,66 @@ data class HiCarDisplaySize(val width: Int, val height: Int) {    init {
         }
 
         /**
+         * The rectangle the picture may fill, and a word on where the number came from.
+         *
+         * [source] is only for the diagnostic line, but it is part of the answer on purpose: a log
+         * that says `1920×942 from box 1920×942` can be believed, and one that says
+         * `1920×990 from displayMetrics 1920×990 (no insets yet)` tells the next reader to look at
+         * layout timing rather than at the phone.
+         */
+        data class Area(val size: HiCarDisplaySize, val source: String)
+
+        /**
+         * Decides what to offer, from what the window reported.
+         *
+         * Three sources, in order of trust:
+         *
+         * 1. **the measured box** — literally the rectangle the picture is drawn in, insets already
+         *    taken out. It is distrusted in exactly one case: it claims the whole panel, this mode
+         *    keeps a bar on screen, and no inset was ever readable. That means the layout ran before
+         *    the window reported its insets, so the content was padded by nothing.
+         * 2. **the panel minus the bars this mode leaves visible** — the same number as (1), computed.
+         * 3. **`displayMetrics`** — used only when no inset was ever readable. On the head unit this
+         *    was written for, that is 1920×990 of a 1920×1080 panel, because the car keeps a strip.
+         *
+         * Both fallbacks go through [ofCanvas], so a canvas that is the panel drawn smaller still
+         * becomes the panel's pixels.
+         */
+        fun contentArea(
+            panel: HiCarDisplaySize,
+            canvas: HiCarDisplaySize,
+            boxWidth: Int,
+            boxHeight: Int,
+            insetHorizontal: Int,
+            insetVertical: Int,
+            insetsKnown: Boolean,
+            barsWanted: Boolean,
+        ): Area {
+            val boxKnown = boxWidth > 0 && boxHeight > 0
+            val boxFillsPanel = boxWidth >= panel.width && boxHeight >= panel.height
+            if (boxKnown && !(barsWanted && boxFillsPanel && !insetsKnown)) {
+                return Area(ofCanvas(boxWidth, boxHeight, panel), "box ${boxWidth}×$boxHeight")
+            }
+            val base = if (insetsKnown || canvas.width <= 0 || canvas.height <= 0) panel else canvas
+            // An inset nobody could read is not an inset of zero; only subtract what was measured.
+            val horizontal = if (insetsKnown) insetHorizontal else 0
+            val vertical = if (insetsKnown) insetVertical else 0
+            val source = if (insetsKnown) {
+                "panel minus ${insetHorizontal}×$insetVertical"
+            } else {
+                "displayMetrics ${base.width}×${base.height} (no insets yet)"
+            }
+            return Area(
+                ofCanvas(
+                    (base.width - horizontal).coerceAtLeast(2),
+                    (base.height - vertical).coerceAtLeast(2),
+                    panel,
+                ),
+                source,
+            )
+        }
+
+        /**
          * The density that keeps this receiver's own UI the size the car's menus are.
          *
          * The old rule here was `160 × width / 800`, which pinned every layout to 800 dp wide — the

@@ -1,5 +1,14 @@
 # Unreleased — HiCar only
 
+- **The size is resolved when the phone asks, not when the session starts.** Waiting one layout still
+  leaves the case where the layout ran before the insets arrived. The screen now decides once at
+  start (and says so in the log, so a run without a phone still records what it planned) and the
+  controller re-measures at the first real use — the display service request or the video capability
+  exchange, seconds after the phone connects — logging a correction if the number moved. Verified on
+  the emulator at 1066×523: `content 1066×498 from box 1066×499` in status-bar mode and
+  `content 1066×523 from box 1066×523` in full screen, both taken from the measured box rather than
+  from arithmetic. The duplicated `setDisplayGeometry`/`setDisplaySize` entry points are gone; the
+  lazy source is the only way in.
 - **A start waits one layout before it decides the picture's size.** `getRootWindowInsets` answers
   null until the window has been laid out once, and a start woken by the cable can beat that — the
   same setting then offered the panel instead of the content area, which is exactly how one run was
