@@ -710,6 +710,9 @@ class HiCarHostActivity : ComponentActivity() {
         exportNotice = exportNotice,
         micTesting = micTesting,
         micNotice = micNotice,
+        // Rebuilt whenever a log line arrives, which is often enough for a status the driver reads
+        // at a standstill; no polling, no extra state to keep in sync.
+        micStatus = controller?.microphoneStatus().orEmpty(),
         log = log,
     )
 
@@ -1171,6 +1174,11 @@ class HiCarHostActivity : ComponentActivity() {
         micTesting = true
         micNotice = ""
         appendLog("microphone self-test: recording two seconds (no phone needed)")
+        // A session that is already capturing holds the microphone; the probe would then measure
+        // contention rather than the hardware, which is worth saying before the number is read.
+        if (controller?.microphoneStatus()?.startsWith("麦克风正在采集") == true) {
+            appendLog("microphone self-test: the session is capturing right now; stop it for a clean result")
+        }
         Thread({
             val report = try {
                 HiCarMicProbe().run(this)

@@ -273,6 +273,9 @@ class HiCarController(
     @Volatile private var microphoneReady = false
     @Volatile private var microphoneWanted = false
 
+    /** The microphone of the current session, so the settings page can show what it is doing. */
+    @Volatile private var liveMicrophone: HiCarMicrophone? = null
+
     /** The speaker of the current session; kept here so navigation focus can move its route. */
     private var speaker: HiCarAudioSink? = null
 
@@ -706,6 +709,13 @@ class HiCarController(
     /** Whether the microphone may be offered at all; checked again when the phone asks for it. */
     fun microphoneAllowed(): Boolean = config.withMicrophone && HiCarMicrophone.permitted(appContext)
 
+    /**
+     * What the session's microphone is doing, in one line: idle, capturing with which source, or the
+     * reason it stopped. Empty when no session has one. Read by 诊断 while a call is in progress, so
+     * the answer does not require reading the log.
+     */
+    fun microphoneStatus(): String = liveMicrophone?.status.orEmpty()
+
     fun start(wireless: Boolean = true) {
         // The channel opens on the HiSight thread and closes with it; the screen posts to its own.
         input.onReadyChanged = { notifyKeysReady() }
@@ -853,6 +863,7 @@ class HiCarController(
         }
         audioReady = false
         microphoneReady = false
+        liveMicrophone = null
         keyInputSelected = false
         notifyKeysReady()
         runCatching { hotspot?.close() }
@@ -1609,6 +1620,7 @@ class HiCarController(
                     onLog = onLog,
                 )
                 microphone = created
+                liveMicrophone = created
                 handlers.add(HiCarMicrophoneControl(created, onLog))
                 microphoneReady = true
             } catch (failure: IOException) {
@@ -1640,6 +1652,7 @@ class HiCarController(
             override fun close() {
                 audioReady = false
                 microphoneReady = false
+                if (liveMicrophone === mic) liveMicrophone = null
                 if (speakerSession === audio) speakerSession = null
                 if (speaker === sink) speaker = null
                 runCatching { speedMonitor?.close() }

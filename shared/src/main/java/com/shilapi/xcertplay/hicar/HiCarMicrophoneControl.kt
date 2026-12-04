@@ -28,7 +28,6 @@ internal class HiCarMicrophoneControl(
     private var session = -1
     private var sequence = 0
     private var opened = false
-    private var remote = 0
     private var format = HiCarMicFormat.ANNOUNCED
     private val retired = ArrayDeque<Int>()
 
@@ -65,6 +64,33 @@ internal class HiCarMicrophoneControl(
             onLog("microphone: the phone answered the capability ask (${startLine.take(40)})")
             return replies
         }
+        // A format restated on its own. Phones do this both after SETUP and, to correct what they
+        // asked for, before it — so this is handled before the "is this session open" gate, and it is
+        // always answered: an unanswered request is what makes a phone give up on the microphone.
+        if (startLine.startsWith("SET_PARAMETER ")) {
+            val requested = headers[PARA_AUDIO] ?: headers[AUDIO_PARAMETER]
+            val updated = HiCarMicFormat.parse(requested)
+            when {
+                id != session ->
+                    onLog("microphone: format '${requested ?: "none"}' for session $id, which is not open; acknowledged")
+
+                !microphone.allowed ->
+                    onLog("microphone: format '${requested ?: "none"}' restated while the microphone is off; acknowledged")
+
+                requested == null -> onLog("microphone: SET_PARAMETER without a format; acknowledged as-is")
+                updated == null ->
+                    onLog("microphone: the phone restated '$requested', which this unit cannot record; kept $format")
+
+                !updated.sameAudio(format) -> {
+                    format = updated
+                    microphone.reformat(updated)
+                }
+
+                else -> onLog("microphone: the phone restated the same format; nothing to change")
+            }
+            replies.add(response("200 OK", cseq, id))
+            return replies
+        }
         if (id != session) {
             onLog("microphone: ${startLine.take(24)} for session $id, which is not open; ignored")
             return replies
@@ -83,24 +109,6 @@ internal class HiCarMicrophoneControl(
             startLine.startsWith("SETUP ") -> onSetup(cseq, id, headers["transport"], replies)
             // Capture starts when the phone's connection arrives, so a PLAY is only acknowledged.
             startLine.startsWith("PLAY ") && body.isEmpty() -> replies.add(response("200 OK", cseq, id))
-            // The phone may restate the format at any point. Follow it: capture restarts on the same
-            // connection, so the phone gets what it now says it wants.
-            startLine.startsWith("SET_PARAMETER ") -> {
-                val requested = headers[PARA_AUDIO] ?: headers[AUDIO_PARAMETER]
-                val updated = HiCarMicFormat.parse(requested)
-                when {
-                    requested == null -> onLog("microphone: SET_PARAMETER without a format; acknowledged as-is")
-                    updated == null -> onLog("microphone: the phone restated '$requested', which this unit cannot record; kept $format")
-                    !updated.sameAudio(format) -> {
-                        format = updated
-                        microphone.reformat(updated)
-                    }
-
-                    else -> Unit
-                }
-                replies.add(response("200 OK", cseq, id))
-            }
-
             startLine.startsWith("GET_PARAMETER ") && body.isEmpty() -> replies.add(response("200 OK", cseq, id))
             else -> onLog("microphone: ${startLine.take(40)} is not implemented; left unanswered")
         }
@@ -146,7 +154,10 @@ internal class HiCarMicrophoneControl(
             format = when {
                 requested == null -> HiCarMicFormat.ANNOUNCED
                 parsed == null -> {
-                    onLog("microphone: the phone asked for '$requested', which this unit cannot record; offering $format")
+                    onLog(
+                        "microphone: the phone asked for '$requested', which this unit cannot record; " +
+                            "offering ${HiCarMicFormat.ANNOUNCED}",
+                    )
                     HiCarMicFormat.ANNOUNCED
                 }
 
@@ -155,7 +166,6 @@ internal class HiCarMicrophoneControl(
             retire()
             session = id
             opened = false
-            remote = 0
             onLog(
                 "microphone: the phone wants the microphone (session $id, ${requested ?: "no format"}); " +
                     "answering, then capturing $format",
@@ -172,7 +182,6 @@ internal class HiCarMicrophoneControl(
             onLog("microphone: SETUP without a usable client_port ('${transport?.take(60)}'); left unanswered")
             return
         }
-        remote = ports.first
         if (opened && microphone.port in 1..65535) {
             // A repeated SETUP is answered with the port already open rather than a second listener.
             replies.add(setupReply(cseq, id, ports.first, ports.second, microphone.port))
@@ -237,7 +246,6 @@ internal class HiCarMicrophoneControl(
         }
         session = -1
         opened = false
-        remote = 0
     }
 
     /** `msdp_trigger_method: X` from the body, or the same name as a header; case-insensitive. */

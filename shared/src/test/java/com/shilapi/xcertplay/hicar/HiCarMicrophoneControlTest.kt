@@ -245,6 +245,53 @@ class HiCarMicrophoneControlTest {
         assertEquals(HiCarMicFormat.ANNOUNCED, mic.format)
     }
 
+    @Test
+    fun aFormatRestatedBeforeSetupIsAnsweredAndApplied() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+        control.receive("SET_PARAMETER * DMSDP/1.0", trigger(), body("OPTIONS"))
+
+        // Phones correct themselves between the trigger and SETUP. Answering but not applying it is
+        // how a phone ends up being sent a format it no longer asked for.
+        val replies = control.receive(
+            "SET_PARAMETER * DMSDP/1.0",
+            mapOf(
+                "serviceid" to "mic1",
+                "servicetype" to "2",
+                "datasessionid" to "7",
+                "cseq" to "12",
+                "audioparameter" to "SampleRate=48000;Format=16;ChannelNum=1;Codec=1",
+            ),
+            ByteArray(0),
+        )
+        assertEquals("DMSDP/1.0 200 OK", message(replies!![0]).startLine)
+
+        control.receive("SETUP * DMSDP/1.0", setup(), ByteArray(0))
+        assertEquals("capture starts at the corrected format", 48_000, mic.format?.sampleRate)
+    }
+
+    @Test
+    fun aFormatForASessionThatIsNotOpenIsAcknowledgedAndIgnored() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+        control.receive("SET_PARAMETER * DMSDP/1.0", trigger(), body("OPTIONS"))
+
+        val replies = control.receive(
+            "SET_PARAMETER * DMSDP/1.0",
+            mapOf(
+                "serviceid" to "mic1",
+                "servicetype" to "2",
+                "datasessionid" to "9",
+                "cseq" to "12",
+                "audioparameter" to "SampleRate=48000;Format=16;ChannelNum=2;Codec=1",
+            ),
+            ByteArray(0),
+        )
+
+        assertEquals("answered, so the phone does not wait forever", "DMSDP/1.0 200 OK", message(replies!![0]).startLine)
+        assertEquals("but it does not move the session we are serving", null, mic.reformatted)
+    }
+
     private fun setup(): Map<String, String> = mapOf(
         "serviceid" to "mic1",
         "servicetype" to "2",

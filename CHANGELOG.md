@@ -1,5 +1,12 @@
 # Unreleased — HiCar only
 
+- **A format restated before `SETUP` is answered and applied.** Phones correct themselves between
+  the trigger and `SETUP`; that `SET_PARAMETER` was being dropped by the "is this session open" gate,
+  so the phone was then sent the format it had just replaced. It is now handled before the gate —
+  answered always, applied when it belongs to the session being served.
+- **诊断 shows what the session's microphone is doing**, in one line under the probe result: idle,
+  capturing with which source, or why it stopped. The probe also says so when a session is already
+  capturing, because then it measures contention rather than the hardware.
 - **The microphone self-test also answers "can this unit encode AAC?"** — the one branch that cannot be
   tested at a desk otherwise. First run said "no frames", which turned out to be the encoder holding
   everything until it sees end-of-stream: `HiCarMicAacEncoder.finish()` now queues an empty EOS input

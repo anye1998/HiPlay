@@ -95,6 +95,15 @@ fun DiagnosticsSection(state: DiagnosticsUiState, actions: DiagnosticsActions) {
             }
             if (state.exportNotice.isNotEmpty()) MonoLine(state.exportNotice)
             if (state.micNotice.isNotEmpty()) MonoLine(state.micNotice)
+            // Live state of the session's own microphone, above the probe's verdict: the probe says
+            // whether the hardware works, this says whether the phone is getting it right now.
+            if (state.micStatus.isNotEmpty()) {
+                Text(
+                    state.micStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
             Text(

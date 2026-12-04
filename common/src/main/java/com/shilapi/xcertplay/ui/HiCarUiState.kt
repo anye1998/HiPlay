@@ -130,6 +130,8 @@ data class DiagnosticsUiState(
     val micTesting: Boolean = false,
     /** The probe's one-line verdict, empty until it has run. */
     val micNotice: String = "",
+    /** What the running session's microphone is doing; empty when there is no session. */
+    val micStatus: String = "",
     val log: List<String> = emptyList(),
 )
 
