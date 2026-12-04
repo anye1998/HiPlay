@@ -1,5 +1,25 @@
 # Unreleased — HiCar only
 
+- **The microphone records the format the phone asks for, and says so when it cannot.** `2102` only
+  suggests 16 kHz mono PCM; a phone that ignores it and asks for 48 kHz stereo AAC was being sent
+  16 kHz mono PCM, which it cannot decode — indistinguishable from a dead microphone. `ParaAudio`
+  (and a later `AudioParameter`) is now parsed by `HiCarMicFormat` and followed: sample rate,
+  channels, and PCM versus AAC-LC (`HiCarMicAacEncoder` + `HiCarMicAdts`, PT 96). Note the two
+  opposite `Codec` numberings, documented in the file. A format this unit cannot record is answered
+  with `200` and the announced profile rather than silence.
+- **A capture that is slow or silent is detected and repaired.** `HiCarMicCaptureWatch` (DiPlay's
+  `MicrophoneCaptureCheck`) judges two seconds in: under 50 % of real time is `slow-capture`, an
+  all-zero peak is `silent-capture`; either one moves to the next source —
+  `VOICE_COMMUNICATION` → `VOICE_RECOGNITION` → `MIC` — and the verdict, peak and real-time share go
+  into the log. Stereo requests are served by duplicating the mono capture.
+- **诊断 › 麦克风自检** records two seconds with no phone attached and reports peak, real-time share
+  and the source that worked: the check that can be done at a standstill instead of on a drive.
+- `HiCarMicLoopbackTest` plays the phone against a real socket: trigger → `SETUP` → connect → read →
+  decrypt → verify RTP and fragment headers, plus stereo upmix, `TEARDOWN`, and "the phone wants AAC
+  and this unit has no encoder" — the whole uplink without a car.
+- The session log now says which of the three microphone prerequisites is missing: switched off in
+  settings, `RECORD_AUDIO` not granted, or announced and refused.
+
 - **The voice assistant's microphone path is rebuilt the way OpenHC does it.** Asking the phone for
   the car's microphone used to end the whole session: the `mic1` handler required a four-step
   handshake (`OPTIONS → cryptoswitch → SETUP → PLAY`) that this unit's phones do not perform, and

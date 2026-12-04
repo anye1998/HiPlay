@@ -64,6 +64,7 @@ import com.shilapi.xcertplay.hicar.HiCarDisplaySize
 import com.shilapi.xcertplay.hicar.HiCarKeySettings
 import com.shilapi.xcertplay.hicar.HiCarMediaKeyForwarder
 import com.shilapi.xcertplay.hicar.HiCarMediaKeySession
+import com.shilapi.xcertplay.hicar.HiCarMicProbe
 import com.shilapi.xcertplay.hicar.HiCarPermissions
 import com.shilapi.xcertplay.hicar.HiCarReconnectSettings
 import com.shilapi.xcertplay.hicar.HiCarRuntimeConfig
@@ -289,6 +290,8 @@ class HiCarHostActivity : ComponentActivity() {
     private var droppedFromHistory = 0
     private var exporting by mutableStateOf(false)
     private var probing by mutableStateOf(false)
+    private var micTesting by mutableStateOf(false)
+    private var micNotice by mutableStateOf("")
     private var exportUri by mutableStateOf<Uri?>(null)
     private var exportNotice by mutableStateOf("")
 
@@ -705,6 +708,8 @@ class HiCarHostActivity : ComponentActivity() {
         exporting = exporting,
         canShare = exportUri != null,
         exportNotice = exportNotice,
+        micTesting = micTesting,
+        micNotice = micNotice,
         log = log,
     )
 
@@ -727,6 +732,7 @@ class HiCarHostActivity : ComponentActivity() {
         onCryptoSelfTest = ::cryptoSelfTest,
         onDeviceAudit = ::showAudit,
         onRootProbe = ::rootProbe,
+        onMicProbe = ::micProbe,
         onExport = ::exportLog,
         onShare = ::shareLog,
         onSniff = ::sniff,
@@ -1150,6 +1156,33 @@ class HiCarHostActivity : ComponentActivity() {
                 runCatching { tester.close() }
             }
         }, "hicar-selftest").start()
+    }
+
+    /**
+     * Records two seconds of the car's own microphone and reports what came back.
+     *
+     * Deliberately no phone: the microphone belongs to the head unit, so this is the check that can be
+     * run at a standstill. Peak 0 means the microphone is muted or another recorder holds it; a low
+     * real-time share means the unit hands back less audio than it should — both of which look
+     * identical to "麦克风调用失败" on the phone.
+     */
+    private fun micProbe() {
+        if (micTesting) return
+        micTesting = true
+        micNotice = ""
+        appendLog("microphone self-test: recording two seconds (no phone needed)")
+        Thread({
+            val report = try {
+                HiCarMicProbe().run(this)
+            } catch (failure: RuntimeException) {
+                HiCarMicProbe.Report(false, "自检没能完成：${failure.javaClass.simpleName}")
+            }
+            runOnUiThread {
+                micTesting = false
+                micNotice = report.summary
+                appendLog("microphone self-test: ${report.summary}")
+            }
+        }, "hicar-mic-probe").apply { isDaemon = true }.start()
     }
 
     /**

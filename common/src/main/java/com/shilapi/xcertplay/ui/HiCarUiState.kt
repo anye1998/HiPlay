@@ -126,6 +126,10 @@ data class DiagnosticsUiState(
     /** Share is offered only once there is a file; a permanently grey button reads as broken. */
     val canShare: Boolean = false,
     val exportNotice: String = "",
+    /** Whether the microphone probe is recording right now. */
+    val micTesting: Boolean = false,
+    /** The probe's one-line verdict, empty until it has run. */
+    val micNotice: String = "",
     val log: List<String> = emptyList(),
 )
 
@@ -134,6 +138,7 @@ class DiagnosticsActions(
     val onCryptoSelfTest: () -> Unit = {},
     val onDeviceAudit: () -> Unit = {},
     val onRootProbe: () -> Unit = {},
+    val onMicProbe: () -> Unit = {},
     val onExport: () -> Unit = {},
     val onShare: () -> Unit = {},
     val onSniff: () -> Unit = {},

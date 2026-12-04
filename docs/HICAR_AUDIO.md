@@ -377,3 +377,21 @@ range; using the SSRC` 就是我自己写下的错误证据。
   `microphone: 500 packet(s), ... ms of sound sent`。
   如果卡在第一步（没有 announce），说明 `withMicrophone` 或录音权限没开；
   卡在第二步（没有 port open），说明手机没发 SETUP，看它前面的 OPTIONS 应答与 `Simple` 头。
+
+## 2026-12-04（0.2.41）：麦克风按手机要的格式采，采不到就换音源并说清楚
+
+0.2.40 修的是「麦克风失败不要连带杀会话」；这一版修的是「为什么手机说失败」。
+
+- **格式不再假设**：`ParaAudio` 里的 `SampleRate/Format/ChannelNum/Codec` 现在被解析并照办
+  （`HiCarMicFormat`）。注意两个编号方向相反：手机的 `ParaAudio` 里 `Codec=1` 是 PCM、`0` 是 AAC；
+  我们 `OPTIONS` 的 `Codec` 是压缩标志，PCM 写 0、AAC 写 1。原来固定发 16 kHz 单声道 PCM，
+  手机若按自己的默认要 48 kHz 立体声 AAC，收到的就是一段它解不了的数据——外观上就是「麦克风调用失败」。
+  要 AAC 时走 `HiCarMicAacEncoder`（MediaCodec AAC-LC）+ `HiCarMicAdts`，PT 96。
+- **采集判定**（照 DiPlay 的 `MicrophoneCaptureCheck`）：开始 300 ms 不测，随后 1.5 s 记实时率与峰值，
+  低于 50% 实时判 `slow-capture`、峰值全 0 判 `silent-capture`，判坏就换下一个音源重开：
+  `VOICE_COMMUNICATION` → `VOICE_RECOGNITION` → `MIC`。每次判定连峰值写进日志。
+- **自检按钮**：设置 › 诊断 › 麦克风自检，不接手机录两秒给结论（正常/没有声音/采集跟不上/打不开/没权限）。
+- **回环测试**：`HiCarMicLoopbackTest` 用真 socket 演手机那一侧，触发→SETUP→连端口→读帧→解密→
+  校验 RTP 与分片头，另含立体声上混、TEARDOWN、以及「要 AAC 但没有编码器时会话不挂」四例。
+
+细节、fork 盘点与上车验收清单见 `docs/HICAR_MIC_RESEARCH.md`。

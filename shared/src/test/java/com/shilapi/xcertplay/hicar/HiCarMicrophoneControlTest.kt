@@ -165,14 +165,106 @@ class HiCarMicrophoneControlTest {
         assertEquals("DMSDP/1.0 200 OK", message(replies!![0]).startLine)
     }
 
-    private fun trigger(cseq: String = "11", simple: String = "1"): Map<String, String> = mapOf(
+    @Test
+    fun thePhoneGetsTheFormatItAskedForRatherThanTheOneWeAnnounced() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+
+        // A phone that ignores 2102 and asks for 48 kHz stereo AAC. In ParaAudio `Codec=0` means AAC,
+        // and our OPTIONS has to answer with the other numbering, where 1 is "compressed". Sending
+        // PCM to this request is indistinguishable from a dead microphone.
+        val ask = control.receive(
+            "SET_PARAMETER * DMSDP/1.0",
+            trigger(para = "SampleRate=48000;Format=16;ChannelNum=2;Codec=0"),
+            body("OPTIONS"),
+        )!!
+        assertEquals("AAC", "1", message(ask[1])["codec"])
+
+        control.receive("SETUP * DMSDP/1.0", setup(), ByteArray(0))
+
+        val used = mic.format
+        assertNotNull("capture starts at the phone's format", used)
+        assertEquals(48_000, used!!.sampleRate)
+        assertEquals(2, used.channels)
+        assertEquals(HiCarMicCodec.AAC, used.codec)
+    }
+
+    @Test
+    fun aPhoneThatSaysNothingAtAllGetsTheAnnouncedProfile() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+
+        val replies = control.receive("SET_PARAMETER * DMSDP/1.0", trigger(para = null), body("OPTIONS"))!!
+        assertEquals("PCM", "0", message(replies[1])["codec"])
+
+        control.receive("SETUP * DMSDP/1.0", setup(), ByteArray(0))
+        assertEquals(HiCarMicFormat.ANNOUNCED, mic.format)
+    }
+
+    @Test
+    fun aFormatRestatedMidSessionRestartsCaptureAndNotTheConnection() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+        control.receive("SET_PARAMETER * DMSDP/1.0", trigger(), body("OPTIONS"))
+        control.receive("SETUP * DMSDP/1.0", setup(), ByteArray(0))
+
+        val replies = control.receive(
+            "SET_PARAMETER * DMSDP/1.0",
+            mapOf(
+                "serviceid" to "mic1",
+                "servicetype" to "2",
+                "datasessionid" to "7",
+                "cseq" to "15",
+                "audioparameter" to "SampleRate=48000;Format=16;ChannelNum=1;Codec=1",
+            ),
+            ByteArray(0),
+        )
+
+        assertEquals("DMSDP/1.0 200 OK", message(replies!![0]).startLine)
+        assertEquals("the socket is kept; only the recorder restarts", 1, mic.opened)
+        assertEquals(48_000, mic.reformatted?.sampleRate)
+        assertEquals(HiCarMicCodec.PCM, mic.reformatted?.codec)
+    }
+
+    @Test
+    fun aFormatThisUnitCannotRecordFallsBackToTheAnnouncedOne() {
+        val mic = FakeMic()
+        val control = HiCarMicrophoneControl(mic)
+
+        // 24-bit is what this unit cannot capture; the phone is still answered, because leaving it
+        // waiting is what made the failure invisible last time.
+        val replies = control.receive(
+            "SET_PARAMETER * DMSDP/1.0",
+            trigger(para = "SampleRate=16000;Format=24;ChannelNum=1;Codec=1"),
+            body("OPTIONS"),
+        )!!
+
+        assertEquals(2, replies.size)
+        assertEquals("PCM", "0", message(replies[1])["codec"])
+        control.receive("SETUP * DMSDP/1.0", setup(), ByteArray(0))
+        assertEquals(HiCarMicFormat.ANNOUNCED, mic.format)
+    }
+
+    private fun setup(): Map<String, String> = mapOf(
         "serviceid" to "mic1",
         "servicetype" to "2",
         "datasessionid" to "7",
-        "cseq" to cseq,
-        "simple" to simple,
-        "paraaudio" to "SampleRate=16000;Format=16;ChannelNum=1;Codec=1",
+        "cseq" to "12",
+        "transport" to "RTP/AVP/UDP;unicast;client_port=32000--1",
     )
+
+    private fun trigger(
+        cseq: String = "11",
+        simple: String = "1",
+        para: String? = "SampleRate=16000;Format=16;ChannelNum=1;Codec=1",
+    ): Map<String, String> = buildMap {
+        put("serviceid", "mic1")
+        put("servicetype", "2")
+        put("datasessionid", "7")
+        put("cseq", cseq)
+        put("simple", simple)
+        if (para != null) put("paraaudio", para)
+    }
 
     private fun body(trigger: String): ByteArray =
         "msdp_trigger_method: $trigger\r\n".toByteArray(StandardCharsets.US_ASCII)
@@ -180,13 +272,23 @@ class HiCarMicrophoneControlTest {
     private class FakeMic(var allow: Boolean = true) : HiCarMicEndpoint {
         var opened = 0
         var stopped = 0
+
+        /** What the capture was told to record, and what a mid-session restatement asked for. */
+        var format: HiCarMicFormat? = null
+        var reformatted: HiCarMicFormat? = null
         private var bound = 0
         override val port: Int get() = bound
         override val allowed: Boolean get() = allow
-        override fun open(): Int {
+        override fun open(format: HiCarMicFormat): Int {
             opened++
+            this.format = format
             bound = 45678
             return bound
+        }
+
+        override fun reformat(format: HiCarMicFormat) {
+            reformatted = format
+            this.format = format
         }
 
         override fun stop() {

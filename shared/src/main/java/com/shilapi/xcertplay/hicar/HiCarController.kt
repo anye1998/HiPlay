@@ -1603,7 +1603,6 @@ class HiCarController(
         if (microphoneAllowed()) {
             try {
                 val created = HiCarMicrophone(
-                    context = appContext,
                     owner = offer.ownerAddress,
                     sessionKey = key,
                     active = { running.get() },
@@ -1615,6 +1614,18 @@ class HiCarController(
             } catch (failure: IOException) {
                 onLog("microphone: uplink could not open (${failure.javaClass.simpleName}); the picture continues")
             }
+        } else {
+            // The two ways this happens are worth telling apart at a glance: a phone asking for a
+            // microphone that is not announced reports "麦克风调用失败" on the handset, and the car's
+            // own log is the only place that says which switch or permission is missing.
+            onLog(
+                if (config.withMicrophone) {
+                    "microphone: switched on, but RECORD_AUDIO is not granted; not announced this session " +
+                        "(声音 › 麦克风 turns it on and asks for the permission)"
+                } else {
+                    "microphone: switched off in settings; the phone will report a microphone failure if asked"
+                },
+            )
         }
         if (handlers.isEmpty()) return null
         val audio = receiver

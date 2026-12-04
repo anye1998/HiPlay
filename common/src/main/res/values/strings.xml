@@ -94,6 +94,8 @@
     <string name="action_exporting">导出中…</string>
     <string name="action_share">分享</string>
     <string name="action_sniff">嗅探 0xFDEE</string>
+    <string name="action_mic_test">麦克风自检</string>
+    <string name="action_mic_testing">录音中…</string>
     <string name="action_clear_log">清空屏幕日志</string>
     <string name="log_hint">运行日志（最近 %1$d 行；完整内容用「导出日志」）</string>
 

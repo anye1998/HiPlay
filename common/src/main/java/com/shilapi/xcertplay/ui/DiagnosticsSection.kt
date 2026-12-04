@@ -65,8 +65,17 @@ fun DiagnosticsSection(state: DiagnosticsUiState, actions: DiagnosticsActions) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(UiSpace.row)) {
-                // The export survives the session: a failed attempt is usually over by the time the
-                // driver decides to report it, and a screenshot loses the part above the fold.
+                // The microphone is a property of the head unit, so it can be tested with no phone at
+                // all — which is the difference between finding out here and finding out on a drive.
+                OutlinedButton(onClick = actions.onMicProbe, enabled = !state.micTesting) {
+                    Text(
+                        if (state.micTesting) {
+                            stringResource(R.string.action_mic_testing)
+                        } else {
+                            stringResource(R.string.action_mic_test)
+                        },
+                    )
+                }
                 OutlinedButton(onClick = actions.onExport, enabled = !state.exporting) {
                     Text(
                         if (state.exporting) {
@@ -85,6 +94,7 @@ fun DiagnosticsSection(state: DiagnosticsUiState, actions: DiagnosticsActions) {
                 OutlinedButton(onClick = actions.onSniff) { Text(stringResource(R.string.action_sniff)) }
             }
             if (state.exportNotice.isNotEmpty()) MonoLine(state.exportNotice)
+            if (state.micNotice.isNotEmpty()) MonoLine(state.micNotice)
         }
         Column(verticalArrangement = Arrangement.spacedBy(UiSpace.row)) {
             Text(
