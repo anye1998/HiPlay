@@ -82,32 +82,61 @@ internal class HiCarMicAacEncoder(
         drain()
     }
 
+    /**
+     * Flushes the encoder at the end of a capture: one empty input marked end-of-stream, then drain
+     * until the codec reports it too.
+     *
+     * Without this the last frames stay inside MediaCodec, and — worth knowing — an encoder that
+     * primes its look-ahead emits **nothing at all** until it sees end-of-stream, which is how a
+     * perfectly working AAC path can look broken in a three-block test.
+     */
+    fun finish() {
+        if (closed) return
+        val index = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
+        if (index >= 0) {
+            codec.queueInputBuffer(index, 0, 0, presentationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        }
+        var guard = 0
+        while (guard++ < MAX_FLUSH_STEPS) {
+            val ready = codec.dequeueOutputBuffer(info, INPUT_TIMEOUT_US)
+            if (ready == MediaCodec.INFO_TRY_AGAIN_LATER) continue
+            if (ready < 0) continue
+            emit(ready)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+        }
+    }
+
     private fun drain() {
         while (true) {
             val index = codec.dequeueOutputBuffer(info, 0)
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return
             // Format-change and buffer-change notices carry no samples.
             if (index < 0) continue
-            val buffer = codec.getOutputBuffer(index)
-            val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-            if (buffer != null && !config && info.size > 0) {
-                val total = HiCarMicAdts.HEADER_BYTES + info.size
-                if (total > maxFrameBytes) {
-                    dropped++
+            emit(index)
+        }
+    }
+
+    /** Wraps one encoded output in ADTS and hands it to the sink. */
+    private fun emit(index: Int) {
+        val buffer = codec.getOutputBuffer(index)
+        val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+        if (buffer != null && !config && info.size > 0) {
+            val total = HiCarMicAdts.HEADER_BYTES + info.size
+            if (total > maxFrameBytes) {
+                dropped++
+            } else {
+                val frame = ByteArray(total)
+                if (HiCarMicAdts.write(frame, 0, sampleRate, channels, info.size)) {
+                    buffer.position(info.offset)
+                    buffer.get(frame, HiCarMicAdts.HEADER_BYTES, info.size)
+                    frames++
+                    sink(frame)
                 } else {
-                    val frame = ByteArray(total)
-                    if (HiCarMicAdts.write(frame, 0, sampleRate, channels, info.size)) {
-                        buffer.position(info.offset)
-                        buffer.get(frame, HiCarMicAdts.HEADER_BYTES, info.size)
-                        frames++
-                        sink(frame)
-                    } else {
-                        dropped++
-                    }
+                    dropped++
                 }
             }
-            codec.releaseOutputBuffer(index, false)
         }
+        codec.releaseOutputBuffer(index, false)
     }
 
     override fun close() {
@@ -123,6 +152,9 @@ internal class HiCarMicAacEncoder(
         const val MIME = MediaFormat.MIMETYPE_AUDIO_AAC
         const val INPUT_TIMEOUT_US = 10_000L
         const val MAX_INPUT_BYTES = 16_384
+
+        /** Bounds the flush loop: an encoder that never reports end-of-stream must not hang teardown. */
+        const val MAX_FLUSH_STEPS = 64
         const val LOW_RATE_LIMIT = 16_000
         const val LOW_BITRATE = 32_000
         const val HIGH_BITRATE = 64_000

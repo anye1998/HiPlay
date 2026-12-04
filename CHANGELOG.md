@@ -1,5 +1,11 @@
 # Unreleased — HiCar only
 
+- **The microphone self-test also answers "can this unit encode AAC?"** — the one branch that cannot be
+  tested at a desk otherwise. First run said "no frames", which turned out to be the encoder holding
+  everything until it sees end-of-stream: `HiCarMicAacEncoder.finish()` now queues an empty EOS input
+  and drains, and the same flush runs when a real capture ends, so the last frames of a spoken command
+  are no longer left inside MediaCodec. With a real microphone attached the self-test reads
+  `麦克风正常：峰值 71/32767，95% 实时，音源 VOICE_COMMUNICATION；AAC 编码可用（16 kHz，7 帧）`.
 - **The microphone records the format the phone asks for, and says so when it cannot.** `2102` only
   suggests 16 kHz mono PCM; a phone that ignores it and asks for 48 kHz stereo AAC was being sent
   16 kHz mono PCM, which it cannot decode — indistinguishable from a dead microphone. `ParaAudio`

@@ -55,7 +55,9 @@ class HiCarMicProbe internal constructor(
                 continue
             }
             traces.add(trace)
-            if (trace.kind == Kind.OK) return Report(true, "麦克风正常：${trace.describe()}")
+            if (trace.kind == Kind.OK) {
+                return Report(true, "麦克风正常：${trace.describe()}；${aacCheck(format)}")
+            }
             failures.add("${recorder.source}：${trace.label()}")
         }
         val best = traces.maxByOrNull { it.percent * 1000 + it.peak }
@@ -74,6 +76,31 @@ class HiCarMicProbe internal constructor(
             else -> "麦克风异常：${best.describe()}；${failures.joinToString("；")}"
         }
         return Report(false, summary)
+    }
+
+    /**
+     * Whether this ROM can encode AAC at all.
+     *
+     * The uplink only needs it when a phone ignores our `2102` and insists on AAC, which is exactly the
+     * case nobody can test at the desk — so the answer is worth having in advance: a missing encoder
+     * here means "this phone will get no microphone", not "try again in the car".
+     */
+    private fun aacCheck(format: HiCarMicFormat): String = try {
+        var frames = 0
+        val encoder = HiCarMicAacEncoder(format.sampleRate, 1) { frames++ }
+        val silence = ByteArray(format.chunkBytes)
+        // Half a second, then flush: some encoders emit nothing at all until they see end-of-stream,
+        // so a shorter check would call a working encoder broken.
+        repeat(25) { encoder.encode(silence, silence.size) }
+        encoder.finish()
+        encoder.close()
+        if (frames > 0) {
+            "AAC 编码可用（${format.sampleRate / 1000} kHz，${frames} 帧）"
+        } else {
+            "AAC 编码器没有产出帧（手机若要 AAC 就用不了）"
+        }
+    } catch (failure: RuntimeException) {
+        "AAC 编码不可用（${failure.javaClass.simpleName}），手机若要 AAC 就用不了"
     }
 
     private enum class Kind { OK, SLOW, SILENT }

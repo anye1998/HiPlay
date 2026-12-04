@@ -343,6 +343,9 @@ internal class HiCarMicrophone(
             }
             return Outcome.ENDED
         } finally {
+            // Flush before closing: an AAC encoder holds the last frames until it is told the stream
+            // ended, and the tail of a spoken command is exactly what must not be lost.
+            runCatching { encoder?.finish() }
             encoder?.close()
             Arrays.fill(mono, 0)
             if (block !== mono) Arrays.fill(block, 0)
