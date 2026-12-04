@@ -1,14 +1,23 @@
 # Unreleased — HiCar only
 
+- **A start waits one layout before it decides the picture's size.** `getRootWindowInsets` answers
+  null until the window has been laid out once, and a start woken by the cable can beat that — the
+  same setting then offered the panel instead of the content area, which is exactly how one run was
+  full and the next had bars. The start now runs after `doOnLayout` (400 ms ceiling), the offer is
+  printed with where it came from (`box 1920×942`, `panel minus 138×0`, `displayMetrics …`), and a
+  measured box that claims the whole panel while bars are shown is distrusted in favour of the
+  estimate, because that box was laid out before the insets arrived.
 - **The picture fills the screen again: the offer follows the window, not the panel.** On the car the
-  2026-12-04 log shows `offering 1920×1080` and `decoder output 1920×1088` on a window that is only
-  990 px tall — the head unit keeps a status strip of its own that hiding system bars does not
-  reclaim. A 16:9 picture contained in a 1.94 window leaves 86 px of black down each side. The
-  offer is now measured from the laid-out content box (falling back to `displayMetrics` minus visible
-  bar insets, then the panel), and `HiCarDisplaySize.ofCanvas` decides whether a smaller canvas is the
-  panel drawn small — keep 1080p and the dpi matches it — or the panel cut shorter — keep its shape,
-  `1920×990`. The diagnostic line now also prints the measured content size, so the next log says
-  which number was offered.
+  2026-12-04 log shows `offering 1920×1080` and `decoder output 1920×1088` into a content area that is
+  942 px tall (panel 1080 minus a 90 px status bar and a 48 px navigation bar). A 16:9 picture
+  contained in that 2.04 box leaves about 129 px of black down each side. The same setting had been
+  fine an hour earlier, when the same subtraction returned 942: `getRootWindowInsets` answers null
+  until the window has been laid out once, and a start woken by the cable can run before that. So the
+  start now waits one layout (400 ms ceiling) and the offer is measured from the laid-out content box,
+  falling back to `displayMetrics` and then the panel. `HiCarDisplaySize.ofCanvas` decides what a
+  canvas smaller than the panel means: same shape within 1% (1600×900 for 1920×1080, the 1.2
+  compatibility scale) keeps 1080p so nothing is thrown away; a different shape keeps the canvas's
+  own, 1920×942. The diagnostic line prints the measured box and whether it was measured.
 - **Verified on the car on 2026-12-04 (0.2.42): wired HiCar runs end to end, and the microphone
   uplink carries speech.** BYD 宋Plus, Android 10: HiChain with the six-digit code, then 7200 H.264
   access units with zero dropped, AAC 48 kHz stereo downlink in two lanes (1008 + 1512), and nine

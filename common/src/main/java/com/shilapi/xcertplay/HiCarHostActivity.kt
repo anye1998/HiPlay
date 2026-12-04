@@ -52,6 +52,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import com.shilapi.xcertplay.adb.AdbKeys
 import com.shilapi.xcertplay.adb.LocalAdb
 import com.shilapi.xcertplay.hicar.HiCarAdvertisementProbe
@@ -164,6 +165,12 @@ class HiCarHostActivity : ComponentActivity() {
      */
     private var contentWidth = 0
     private var contentHeight = 0
+
+    /** Set once the deferred start has run, so the layout and the grace timer cannot both start it. */
+    private var sessionBegan = false
+
+    /** Where the last [contentArea] answer came from; only the diagnostic line reads it. */
+    private var contentSource = "panel"
 
     /** Whether the car's microphone is offered; off unless the driver turns it on. */
     private var microphoneEnabled by mutableStateOf(false)
@@ -1352,6 +1359,32 @@ class HiCarHostActivity : ComponentActivity() {
             return
         }
         controller = next
+        // The offer is measured from the laid-out content box, and a start woken by the cable can run
+        // before this window has ever been laid out — which is how the panel's 1080 was offered to a
+        // 942-tall window and the picture came back with black bars down both sides (2026-12-04).
+        // Waiting one layout is free: the phone still has to connect and negotiate before any of this
+        // is read. The timer is the ceiling, so a start never hangs on a window that never lays out.
+        sessionBegan = false
+        if (contentWidth > 0 && contentHeight > 0) {
+            beginSession(next, wireless)
+        } else {
+            window.decorView.postDelayed(
+                { beginSession(next, wireless) },
+                LAYOUT_GRACE_MILLIS,
+            )
+            window.decorView.doOnLayout { beginSession(next, wireless) }
+        }
+    }
+
+    /**
+     * Hands the controller its geometry and starts it, once the content area is known.
+     *
+     * Called either straight away or after the first layout (see [startReceiver]); both paths can
+     * arrive, so the first one wins.
+     */
+    private fun beginSession(next: HiCarController, wireless: Boolean) {
+        if (sessionBegan || !running || controller !== next) return
+        sessionBegan = true
         // The area the picture will really occupy, not the whole panel: with a status or navigation
         // bar left visible the window is shorter, and offering the panel's 16:9 would make the phone
         // encode a picture this window then has to letterbox. The phone may still ignore the offer;
@@ -1377,8 +1410,7 @@ class HiCarHostActivity : ComponentActivity() {
             "display: offering ${requested.width}×${requested.height} at $dpi dpi " +
                 "(panel ${screen[0]}×${screen[1]} @ ${window.densityDpi} dpi logical " +
                 "${window.widthPixels}×${window.heightPixels}, content " +
-                "${content.width}×${content.height} measured " +
-                "${if (contentWidth > 0) "yes" else "no"}, " +
+                "${content.width}×${content.height} from $contentSource, " +
                 "interface ${(videoSettings.interfaceScale * 100).toInt()}%, " +
                 "${requested.width * 160 / dpi}×${requested.height * 160 / dpi} dp)",
         )
@@ -1429,7 +1461,14 @@ class HiCarHostActivity : ComponentActivity() {
     private fun contentArea(): HiCarDisplaySize {
         val panel = realScreenPixels()
         val panelSize = HiCarDisplaySize(panel[0].coerceAtLeast(2), panel[1].coerceAtLeast(2))
-        if (contentWidth > 0 && contentHeight > 0) {
+        // The measured box is the truth — unless it claims the whole panel while this mode keeps a
+        // bar on screen. That combination means the layout ran before the window reported its insets,
+        // so `Content()` padded by nothing; trusting it would offer the panel again, which is the bug
+        // this whole function exists to avoid. Fall through to the estimate in that case.
+        val boxFillsPanel = contentWidth >= panelSize.width && contentHeight >= panelSize.height
+        val barsWanted = windowMode.showsStatusBar || windowMode.showsNavigationBar
+        if (contentWidth > 0 && contentHeight > 0 && !(barsWanted && boxFillsPanel)) {
+            contentSource = "box ${contentWidth}×$contentHeight"
             return HiCarDisplaySize.ofCanvas(contentWidth, contentHeight, panelSize)
         }
         val canvas = resources.displayMetrics
@@ -1450,10 +1489,21 @@ class HiCarHostActivity : ComponentActivity() {
             (navigation?.left ?: 0) + (navigation?.right ?: 0)
         val vertical = (status?.top ?: 0) + (status?.bottom ?: 0) +
             (navigation?.top ?: 0) + (navigation?.bottom ?: 0)
-        val base = if (canvas.widthPixels > 0 && canvas.heightPixels > 0) {
-            intArrayOf(canvas.widthPixels, canvas.heightPixels)
+        // With the bars drawn inside our own window (`decorFitsSystemWindows = false`) the window is
+        // the whole panel, so the insets are subtracted from the panel. When they are not available
+        // yet — a start that ran before the first layout — the panel is the wrong base: on this head
+        // unit `displayMetrics` already reports the area the car leaves to apps (1920×990 of a
+        // 1920×1080 panel), which is a far better guess than the panel itself.
+        val base = when {
+            insets != null -> panel
+            canvas.widthPixels > 0 && canvas.heightPixels > 0 ->
+                intArrayOf(canvas.widthPixels, canvas.heightPixels)
+            else -> panel
+        }
+        contentSource = if (insets != null) {
+            "panel minus ${horizontal}×$vertical"
         } else {
-            panel
+            "displayMetrics ${base[0]}×${base[1]} (no insets yet)"
         }
         return HiCarDisplaySize.ofCanvas(
             (base[0] - horizontal).coerceAtLeast(2),
@@ -2173,6 +2223,14 @@ class HiCarHostActivity : ComponentActivity() {
 
         /** `adb logcat -s HiCar` on a head unit: short, and stable across sessions. */
         const val LOG_TAG = "HiCar"
+
+        /**
+         * How long a start may wait for the first layout before it goes ahead anyway.
+         *
+         * One frame is the normal case; this only covers a window that never lays out, where the old
+         * panel-based estimate is still better than never starting.
+         */
+        const val LAYOUT_GRACE_MILLIS = 400L
 
         /**
          * How long Stop gets to release the adapter and listeners before Start runs again.
