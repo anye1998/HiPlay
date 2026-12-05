@@ -58,3 +58,19 @@ GPL-3.0-only。基于 [xcertplay](https://github.com/shilapi/xcertplay)，移植
 [huducat586/hicar-android-receiver](https://github.com/huducat586/hicar-android-receiver)（MIT）与
 [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)（GPL-3.0-only）的做法；HiChain 来自
 OpenHarmony `deviceauth_lite` / `huks_lite`（Apache-2.0）。详见 `docs/THIRD_PARTY_NOTICES.md`。
+
+## 下载哪一个
+
+发行页上的 `hiplay-1.0-debug.apk` 就是车上验证过的那个包（`versionCode 68`，`versionName 1.0-debug`），
+用构建机的 debug 密钥签名（SHA-1 `fc212363…58c`），可以直接覆盖安装在 0.2.x 的 debug 包上，配对不会失效。
+
+- SHA-256：`53fb86bf64783db39e4fce64e764ce5085e7d3a06d3e02247ce04e00b96a5b46`
+- 仓库自带的 release 工作流（`android-release.yml`）会用**另一把 release keystore** 打正式包；
+  两把密钥不同，签名一旦变化，Android 只允许先卸载再装，而卸载会清掉 `app_hicar-huks` 里的配对密钥
+  （手机要重新输码）。所以替换安装请用上面那个 debug 包，除非你愿意重配一次。
+- `version.json`（站点的「有新版本」清单）这次没有跟着改：它只登记 release keystore 签名的包，
+  不该把 debug 包推给更新检查。
+
+## 这一版对应的提交
+
+`main` 上的 merge commit `6c1a464`（`release: 1.0` + `merge: take the release bot's version.json commit`）。
