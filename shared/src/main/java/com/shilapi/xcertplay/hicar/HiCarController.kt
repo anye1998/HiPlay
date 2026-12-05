@@ -1674,7 +1674,13 @@ class HiCarController(
         }
     }
 
-    /** Applies channel choices to the audio path that is running now (new tracks only). */
+    /**
+     * Applies channel and output-level choices to the audio path that is running now.
+     *
+     * A level is live: it is used when the samples are written, so the driver hears the slider move.
+     * A channel waits for the next track that lane builds — rebuilding a playing track would cut the
+     * sound. The sink says which of the two it did in the log.
+     */
     fun applyAudioSettings(next: HiCarAudioSettings) {
         audioSettings = next
         speaker?.updateSettings(next)

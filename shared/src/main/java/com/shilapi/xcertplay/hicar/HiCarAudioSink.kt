@@ -39,6 +39,12 @@ import java.util.concurrent.atomic.AtomicLong
  * the media lane pauses and drains — on a head unit that is the difference between "navigation
  * prompt" and "both talking at once" when the car's own radio starts.
  *
+ * The last thing this class owns is the driver's output level ([HiCarAudioSettings.mediaLevel],
+ * [HiCarAudioSettings.navigationLevel]). It is applied in the sample pass beside the speed curve:
+ * the level only attenuates, the curve only boosts, and the sum is what the track is fed. That is
+ * the whole reason it lives here rather than on a system volume — the head unit's own knob belongs
+ * to the car, its lowest notch can still be too loud, and this app may only turn its own.
+ *
  * Ported from `AudioSink` in huducat586/hicar-android-receiver (MIT); the lane split and the channel
  * choice follow GGBondLab/OpenHC (GPL-3.0-only), `platform/media/AudioPlayer` and
  * `AudioStreamChoice`.
@@ -89,6 +95,18 @@ internal class HiCarAudioSink(
     @Volatile private var navigationGainDb = 0.0
     @Volatile private var callGainDb = 0.0
 
+    /**
+     * The driver's output level per purpose, in dB, always ≤ 0.
+     *
+     * Separate from the speed gains because they answer different questions and have different
+     * signs: the curve only ever adds (it exists for road noise), while the level only ever takes
+     * away — the reason it exists is a volume knob whose lowest notch is already too loud. Both are
+     * applied in the same pass over the samples, so they cannot fight: the sum is the gain, and the
+     * limiter only engages when that sum is positive.
+     */
+    @Volatile private var mediaLevelDb = 0.0
+    @Volatile private var navigationLevelDb = 0.0
+
     /** Until this instant (nanoTime) the media lane plays attenuated. */
     private val duckedUntil = AtomicLong(0)
 
@@ -117,6 +135,10 @@ internal class HiCarAudioSink(
         val probe = MediaFormat.createAudioFormat(MIME, 48_000, 2)
         ready = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(probe) != null
         if (!ready) onLog("audio: no AAC decoder in this image; the speaker service will not be announced")
+        // The stored levels apply from the first frame: a driver who had to turn music down keeps it
+        // down when the phone reconnects, without touching anything.
+        mediaLevelDb = initial.levelDbFor(HiCarAudioRoute.MEDIA)
+        navigationLevelDb = initial.levelDbFor(HiCarAudioRoute.NAVIGATION)
     }
 
     fun start() {
@@ -142,19 +164,35 @@ internal class HiCarAudioSink(
     }
 
     /**
-     * Takes new channel choices for the next track that is built.
+     * Takes new channel choices and new output levels.
      *
-     * A track already playing keeps its channel: rebuilding it would cut the sound for a few hundred
-     * milliseconds, which is worse than the setting taking effect on the next guidance prompt. The
-     * settings page says "next connection" for the same reason.
+     * The two halves behave differently on purpose, and the settings page says so:
+     *
+     * - a **level** is used when the samples are written, so it takes effect on the next block — the
+     *   driver drags the slider and hears it while the music keeps playing;
+     * - a **channel** belongs to an `AudioTrack`, and rebuilding a playing track cuts the sound for a
+     *   few hundred milliseconds. So a channel change waits for the next track (the next track that
+     *   lane builds, which is the next guidance prompt for the navigation lane).
      */
     fun updateSettings(next: HiCarAudioSettings) {
         if (next == settings) return
+        val before = settings
         settings = next
-        onLog(
-            "audio: channels media=${HiCarAudioSettings.label(next.mediaStream)}, " +
-                "navigation=${HiCarAudioSettings.label(next.navigationStream)} (from the next track on)",
-        )
+        mediaLevelDb = next.levelDbFor(HiCarAudioRoute.MEDIA)
+        navigationLevelDb = next.levelDbFor(HiCarAudioRoute.NAVIGATION)
+        if (next.mediaLevel != before.mediaLevel || next.navigationLevel != before.navigationLevel) {
+            onLog(
+                "audio: levels music ${next.mediaLevel}%, navigation ${next.navigationLevel}% " +
+                    "(music ${decibels(next.mediaLevel)}, navigation ${decibels(next.navigationLevel)}); " +
+                    "applied from the next block on",
+            )
+        }
+        if (next.mediaStream != before.mediaStream || next.navigationStream != before.navigationStream) {
+            onLog(
+                "audio: channels media=${HiCarAudioSettings.label(next.mediaStream)}, " +
+                    "navigation=${HiCarAudioSettings.label(next.navigationStream)} (from the next track on)",
+            )
+        }
     }
 
     /**
@@ -208,11 +246,29 @@ internal class HiCarAudioSink(
     private fun sanitize(db: Double): Double =
         if (db.isFinite()) db.coerceIn(0.0, HiCarSpeedGainCurve.MAX_ALLOWED_DB) else 0.0
 
-    private fun gainFor(route: HiCarAudioRoute): Double = when (route) {
+    private fun gainFor(route: HiCarAudioRoute): Double =
+        speedGainFor(route) + levelGainFor(route)
+
+    /** The part of the gain the speed curve asks for; always ≥ 0 dB. */
+    private fun speedGainFor(route: HiCarAudioRoute): Double = when (route) {
         HiCarAudioRoute.MEDIA -> mediaGainDb
         HiCarAudioRoute.NAVIGATION -> navigationGainDb
         HiCarAudioRoute.CALL -> callGainDb
         else -> 0.0
+    }
+
+    /** The part of the gain the driver's output level asks for; always ≤ 0 dB. */
+    private fun levelGainFor(route: HiCarAudioRoute): Double = when (route) {
+        HiCarAudioRoute.MEDIA -> mediaLevelDb
+        HiCarAudioRoute.NAVIGATION -> navigationLevelDb
+        else -> 0.0
+    }
+
+    /** A level in the words the log uses: a signed dB figure, or `silent` at zero. */
+    private fun decibels(level: Int): String = if (level <= HiCarAudioSettings.MIN_LEVEL) {
+        "silent"
+    } else {
+        "%+.1f dB".format(HiCarAudioSettings.levelDb(level))
     }
 
     /** The gain currently applied to music, for the settings screen. */
@@ -226,8 +282,8 @@ internal class HiCarAudioSink(
 
     /** Which channels are in force, for the settings page to describe. */
     fun describe(): String =
-        "music ${HiCarAudioSettings.label(settings.mediaStream)}, " +
-            "navigation ${HiCarAudioSettings.label(settings.navigationStream)}"
+        "music ${HiCarAudioSettings.label(settings.mediaStream)} at ${settings.mediaLevel}%, " +
+            "navigation ${HiCarAudioSettings.label(settings.navigationStream)} at ${settings.navigationLevel}%"
 
     override fun close() {
         if (closed) return
@@ -520,19 +576,22 @@ internal class HiCarAudioSink(
             writeSamples(data)
         }
 
-        /** Applies the speed gain, then blocks until the track has taken every byte. */
+        /** Applies the speed gain and the output level, then blocks until the track takes every byte. */
         private fun writeSamples(samples: ByteArray) {
             val audio = track ?: return
-            val gain = gainFor(route)
+            val speedDb = speedGainFor(route)
+            val levelDb = levelGainFor(route)
+            val gain = speedDb + levelDb
             // A non-media lane making a sound is what the music has to make room for.
             if (route != HiCarAudioRoute.MEDIA) holdDuck()
             var written = 0
             val stats = HiCarPcmGain.applyPcm16(samples, 0, samples.size, gain)
             if (gain != 0.0 && stats.limited > 0 && (decoded <= 3 || decoded % 400 == 0L)) {
                 onLog(
-                    "audio: ${route.name.lowercase()} speed gain +%.1f dB, limiter engaged on %d of %d samples".format(
-                        gain, stats.limited, stats.samples,
-                    ),
+                    "audio: ${route.name.lowercase()} gain %+.1f dB (speed %+.1f, level %+.1f), " +
+                        "limiter engaged on %d of %d samples".format(
+                            gain, speedDb, levelDb, stats.limited, stats.samples,
+                        ),
                 )
             }
             var offset = 0
@@ -550,7 +609,7 @@ internal class HiCarAudioSink(
                         .joinToString(", ") { "${it.key}=${it.value}" }
                     onLog(
                         "audio: $decoded PCM block(s) on ${route.name.lowercase()}" +
-                            (if (gain != 0.0) " (+%.1f dB)".format(gain) else "") +
+                            (if (gain != 0.0) " (%+.1f dB)".format(gain) else "") +
                             "; frames by stream: $lanesText",
                     )
                 }
@@ -653,11 +712,21 @@ internal class HiCarAudioSink(
         val pcm = runCatching { HiCarPreviewTone.pcm16() }.getOrNull() ?: return false
         val streamType = settings.streamFor(route)
         val name = route.name.lowercase()
+        // The tone is generated at full scale, so the output level has to be applied to it here for
+        // the preview to answer the question it is asked ("is this quiet enough?"). The speed gain is
+        // deliberately left out: in a parked car it is 0 dB, and a preview that was suddenly loud
+        // would be measuring the wrong thing.
+        val level = if (route == HiCarAudioRoute.MEDIA) settings.mediaLevel else settings.navigationLevel
+        val levelDb = levelGainFor(route)
+        if (level <= HiCarAudioSettings.MIN_LEVEL) {
+            onLog("audio: the $name level is 0%, so its preview will be silent")
+        }
         Thread({
             var audio: AudioTrack? = null
             try {
                 audio = makeTrack(HiCarPreviewTone.SAMPLE_RATE, 2, AudioFormat.ENCODING_PCM_16BIT, streamType, route)
                 audio.play()
+                HiCarPcmGain.applyPcm16(pcm, 0, pcm.size, levelDb)
                 var offset = 0
                 while (offset < pcm.size) {
                     val count = audio.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
@@ -678,7 +747,10 @@ internal class HiCarAudioSink(
             it.isDaemon = true
             it.start()
         }
-        onLog("audio: preview tone on $name (${HiCarAudioSettings.label(streamType)})")
+        onLog(
+            "audio: preview tone on $name (${HiCarAudioSettings.label(streamType)}, " +
+                "$level%, ${decibels(level)})",
+        )
         return true
     }
 

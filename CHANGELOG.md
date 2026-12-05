@@ -1,5 +1,22 @@
 # Unreleased — HiCar only
 
+- **Music and guidance each get an output level, because the volume knob's lowest notch is too
+  loud.** The car's own knob belongs to the car, is shared with everything else and stops at 1 —
+  reported on 2026-12-05 as "even at level one it is too loud". The receiver can only turn its own
+  volume: `HiCarAudioSettings` now carries `mediaLevel`/`navigationLevel` (0–100 %, default 100 % =
+  exactly what the phone sent), applied as `20·log10(level/100)` dB in the same sample pass as the
+  speed curve, so the curve still adds on top of whatever baseline the driver chose. A level is live
+  (it is read when the samples are written, so dragging the slider is audible mid-session); the
+  channel choice still waits for the next track, and the sink logs which of the two it did:
+  `audio: levels music 35%, navigation 100% (music -9.1 dB, navigation +0.0 dB); applied from the
+  next block on`. Zero is `-60 dB` rather than the `-inf` of `log10(0)`. The preview tone goes
+  through the same level, or "试听" would answer the wrong question. Calls and prompts keep 0 dB:
+  they have no slider, and a call's level is the phone's and the unit's hands-free path. A stored
+  install that never saw this key reads 100 %, i.e. unchanged behaviour. Settings › 声音 › 输出音量;
+  docs/HICAR_AUDIO.md has the mapping and the one case that still needs the car: whether the phone
+  splits guidance (this one does) — if it ever mixes it in, the prompt rides the music stream and
+  the navigation level cannot apply.
+
 - **The size is resolved when the phone asks, not when the session starts.** Waiting one layout still
   leaves the case where the layout ran before the insets arrived. The screen now decides once at
   start (and says so in the log, so a run without a phone still records what it planned) and the

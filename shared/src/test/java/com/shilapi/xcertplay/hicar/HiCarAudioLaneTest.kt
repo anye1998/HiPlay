@@ -111,4 +111,58 @@ class HiCarAudioLaneTest {
         val channels = HiCarAudioSettings()
         assertEquals(HiCarAudioSettings.AUTO, channels.streamForMedia(navigationPrompt = true, navigationSplit = false))
     }
+
+    @Test
+    fun `the output level is a percentage of what the phone sent, never a boost`() {
+        // 100 % is the phone's own level: the sink adds nothing, so an install that never touches
+        // this control behaves exactly as it did before the control existed.
+        assertEquals(0.0, HiCarAudioSettings.levelDb(HiCarAudioSettings.FULL_LEVEL), 1e-9)
+        assertEquals(-6.0206, HiCarAudioSettings.levelDb(50), 1e-3)
+        assertEquals(-20.0, HiCarAudioSettings.levelDb(10), 1e-2)
+        // Zero is silence, not the -inf dB that log10(0) would produce.
+        assertEquals(HiCarAudioSettings.MUTE_DB, HiCarAudioSettings.levelDb(0), 0.0)
+        // Nothing a preference file could hold turns this into a boost.
+        for (level in -5..105) {
+            assertTrue("level $level", HiCarAudioSettings.levelDb(level) <= 0.0)
+        }
+    }
+
+    @Test
+    fun `each lane takes its own level and the rest stay untouched`() {
+        val settings = HiCarAudioSettings(mediaLevel = 30, navigationLevel = 80)
+        assertEquals(HiCarAudioSettings.levelDb(30), settings.levelDbFor(HiCarAudioRoute.MEDIA), 1e-9)
+        assertEquals(HiCarAudioSettings.levelDb(80), settings.levelDbFor(HiCarAudioRoute.NAVIGATION), 1e-9)
+        // Calls, ringtones and prompts are the phone's decision; the page offers no slider for them.
+        assertEquals(0.0, settings.levelDbFor(HiCarAudioRoute.CALL), 0.0)
+        assertEquals(0.0, settings.levelDbFor(HiCarAudioRoute.VOICE), 0.0)
+    }
+
+    @Test
+    fun `the slider lands on its steps and cannot leave the range`() {
+        assertEquals(95, HiCarAudioSettings.snapLevel(97.4f))
+        assertEquals(100, HiCarAudioSettings.snapLevel(98f))
+        assertEquals(95, HiCarAudioSettings.snapLevel(96f))
+        assertEquals(0, HiCarAudioSettings.snapLevel(-3f))
+        assertEquals(100, HiCarAudioSettings.snapLevel(140f))
+        assertEquals(55, HiCarAudioSettings.snapLevel(52.6f))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `a level outside the range is refused rather than stored`() {
+        HiCarAudioSettings(mediaLevel = 120)
+    }
+
+    @Test
+    fun `the level attenuates the samples it is given`() {
+        // What the sink does on every block: one signed 16-bit sample, halved by -6 dB.
+        val buffer = ByteArray(2 * 4)
+        for (index in 0 until 4) {
+            val sample = 16_000
+            buffer[index * 2] = (sample and 0xFF).toByte()
+            buffer[index * 2 + 1] = ((sample shr 8) and 0xFF).toByte()
+        }
+        HiCarPcmGain.applyPcm16(buffer, 0, buffer.size, -6.0206)
+        val after = ((buffer[1].toInt() and 0xFF) shl 8) or (buffer[0].toInt() and 0xFF)
+        assertTrue("half of 16000 is about 8000, got $after", abs(after - 8_000) <= 2)
+    }
 }

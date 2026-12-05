@@ -475,6 +475,11 @@ private fun AudioPane(
             status.gainDb,
         ),
     )
+    // The one volume this app owns. It sits above the channels because it is the answer to the
+    // complaint that brought the driver to this page — the unit's knob at its lowest notch is still
+    // too loud — while a channel number is a question only a curious driver asks.
+    SectionTitle(stringResource(R.string.label_output_levels))
+    OutputLevels(audio = audio, onChange = onAudio)
     SectionTitle(stringResource(R.string.label_audio_channels))
     AudioChannels(
         audio = audio,
@@ -751,6 +756,78 @@ private fun interfaceScaleDetail(scale: Float): String = stringResource(
         else -> R.string.interface_scale_detail_standard
     },
 )
+
+/**
+ * The two output levels: the only volume this receiver owns.
+ *
+ * It exists because the head unit's own volume knob is coarse and shared with everything else — its
+ * lowest notch is still too loud in this cabin — and because a nav prompt and music want different
+ * levels on a unit whose navigation speaker is louder than its door speakers. Both sliders scale the
+ * samples this app writes, on top of the phone's level and under the speed curve, so nothing outside
+ * the receiver is touched and a change is audible immediately, mid-session.
+ */
+@Composable
+private fun OutputLevels(audio: HiCarAudioSettings, onChange: (HiCarAudioSettings) -> Unit) {
+    // One card with a divider, not two cards: the two levels are read as a pair, and the divider is
+    // what stops the first row's explanation from looking like the second row's heading.
+    HiCarCard(padding = 0.dp) {
+        LevelRow(
+            label = stringResource(R.string.label_music_level),
+            value = audio.mediaLevel,
+            detail = stringResource(R.string.detail_music_level),
+            onChange = { onChange(audio.copy(mediaLevel = it)) },
+            modifier = Modifier.padding(horizontal = UiSpace.group, vertical = UiSpace.tight),
+        )
+        CardDivider()
+        LevelRow(
+            label = stringResource(R.string.label_navigation_level),
+            value = audio.navigationLevel,
+            detail = stringResource(R.string.detail_navigation_level),
+            onChange = { onChange(audio.copy(navigationLevel = it)) },
+            modifier = Modifier.padding(horizontal = UiSpace.group, vertical = UiSpace.tight),
+        )
+    }
+    Text(
+        stringResource(R.string.settings_output_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** One lane's level: the percentage the driver set, what it means in dB, and the slider. */
+@Composable
+private fun LevelRow(
+    label: String,
+    value: Int,
+    detail: String,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        val summary = when {
+            value <= HiCarAudioSettings.MIN_LEVEL -> stringResource(R.string.level_row_muted, label)
+            value >= HiCarAudioSettings.FULL_LEVEL -> stringResource(R.string.level_row_full, label, value)
+            else -> stringResource(
+                R.string.level_row_value,
+                label,
+                value,
+                stringResource(
+                    R.string.level_db_value,
+                    HiCarAudioSettings.levelDb(value).toFloat(),
+                ),
+            )
+        }
+        Text(summary, style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(HiCarAudioSettings.snapLevel(it)) },
+            valueRange = HiCarAudioSettings.MIN_LEVEL.toFloat()..HiCarAudioSettings.FULL_LEVEL.toFloat(),
+            // The step is applied in `snapLevel` rather than with `steps =`: tick marks across this
+            // pane read like a ruler, and the percentage is already printed above the slider.
+        )
+        Text(detail, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 /**
  * Which head unit channel music and guidance go to.

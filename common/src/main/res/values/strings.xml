@@ -180,7 +180,7 @@
     <string name="section_connection">连接</string>
     <string name="section_diagnostics">诊断</string>
     <string name="section_about">关于</string>
-    <string name="about_body">HiCar 接收端（实验）。有线链路已在车上跑通；无线链路（5 GHz 热点 + 蓝牙认证）还没打通，手机目前拨不过来。方向盘按键、多指触控、随速音量、画面档位、扫码配对已加入，其中方向盘按键与多指触控还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
+    <string name="about_body">HiCar 接收端（实验）。有线链路已在车上跑通；无线链路（5 GHz 热点 + 蓝牙认证）还没打通，手机目前拨不过来。方向盘按键、多指触控、随速音量、音乐与导航各自的输出音量、画面档位、扫码配对已加入，其中方向盘按键与多指触控还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
     <string name="about_version">HiCar 接收端 %1$s</string>
     <string name="about_pitch">把手机上的 HiCar 接到这块车机屏：无线走蓝牙广播 + 5 GHz 接入点，有线走 USB 网卡 + VPN。</string>
     <string name="about_license">GPL-3.0-only · 部分实现移植自 GGBondLab/OpenHC</string>
@@ -199,12 +199,24 @@
     <string name="interface_scale_detail_standard">手机按车机自身屏幕密度排版，和车机自带界面的字号、图标大小对齐</string>
 
     <!-- Audio channels -->
-    <string name="settings_channel_help">车机自己的导航声道一般不在标准列表里（大多是 11 及以上的编号）。不确定就留在「自动」，再用下面的试听确认这个编号到底从哪个喇叭出来。</string>
+    <string name="settings_channel_help">车机自己的导航声道一般不在标准列表里（大多是 11 及以上的编号）。不确定就留在「自动」，再用下面的试听确认这个编号到底从哪个喇叭出来；试听按上面调好的音量播放。</string>
     <string name="label_music_channel">音乐声道</string>
     <string name="label_navigation_channel">导航声道</string>
     <string name="action_preview_music">试听音乐声道</string>
     <string name="action_preview_navigation">试听导航声道</string>
-    <string name="settings_mixing_help">导航播报时，音乐会被压低到约三分之一，而不是和播报抢焦点；播报结束后自动恢复。这条只在手机把导航单独分出来时有效，混在音乐里的导航只能整条压低。</string>
+    <string name="settings_mixing_help">导航播报时，音乐会被压低到约三分之一，而不是和播报抢焦点；播报结束后自动恢复。手机把播报单独分出来时，播报走导航音量、音乐走音乐音量；混在音乐流里时播报跟音乐同一条，那时「导航音量」不起作用。</string>
+
+    <!-- Output level: the only volume this app owns -->
+    <string name="label_output_levels">输出音量</string>
+    <string name="label_music_level">音乐音量</string>
+    <string name="label_navigation_level">导航音量</string>
+    <string name="detail_music_level">手机送来的音乐按这个比例播放：100% 是原样，越往下越轻，0% 静音。只改本机输出的采样，不动车机音量和手机音量。</string>
+    <string name="detail_navigation_level">导航播报是单独一条，可以和音乐不一样响。车机自己的导航喇叭偏响时，30%～50% 通常就顺耳了。</string>
+    <string name="settings_output_help">和车机音量旋钮是叠加关系：旋钮已经到一档还偏响，就用这里往下压。连接中拖动立即生效，不用重连。随速音量是在这个比例之上再加，所以高速上仍然会按曲线变响。滑杆按 5% 一档，方便记也方便回到某个值。</string>
+    <string name="level_row_value">%1$s：%2$d%%（%3$s）</string>
+    <string name="level_row_full">%1$s：%2$d%%（原样）</string>
+    <string name="level_row_muted">%1$s：静音</string>
+    <string name="level_db_value">%1$.1f dB</string>
 
     <!-- Speed-linked volume -->
     <string name="switch_speed_volume_title">音乐随车速增大</string>
