@@ -73,4 +73,4 @@ OpenHarmony `deviceauth_lite` / `huks_lite`（Apache-2.0）。详见 `docs/THIRD
 
 ## 这一版对应的提交
 
-`main` 上的 merge commit `6c1a464`（`release: 1.0` + `merge: take the release bot's version.json commit`）。
+标签 `v1.0` 指向 `2648fa9`（`main` 上的 release: 1.0，加上合并远端 `version.json` 的那次 merge）。
