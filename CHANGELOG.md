@@ -1,4 +1,15 @@
-# Unreleased — HiCar only
+# 1.0 — HiCar only, 2026-12-05
+
+The first version that does the whole job on a car: wired HiCar runs end to end on a BYD 宋Plus
+(Android 10), with the picture filling the screen, two audio lanes on separate channels, speech
+uploading from the car's microphone, and a volume control the driver can use when the unit's own knob
+is already at 1. What is and is not verified, with dates and the log lines behind each claim, is in
+[RELEASE-NOTES-1.0.md](docs/RELEASE-NOTES-1.0.md).
+
+- **Wireless is still not connected**, and the reason is now understood rather than mysterious: the
+  advertisement goes out on a resolvable private address, so the phone has no BR/EDR address to dial;
+  changing that needs a ROM-level change (`docs/HICAR_MIGRATION.md` §7.10). The cable is the
+  supported path.
 
 - **Music and guidance each get an output level, because the volume knob's lowest notch is too
   loud.** The car's own knob belongs to the car, is shared with everything else and stops at 1 —

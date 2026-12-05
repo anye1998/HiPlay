@@ -10,17 +10,22 @@ DiPlay 现在是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安�
 
 ## 现状
 
-这是实验性的接收端，下面把「有证据的」和「只在测试里跑过的」分开写。
+1.0 是第一个在真车上把整条路走完的版本。下面把「有证据的」和「只在测试里跑过的」分开写，
+每条都有日志可查（汇总见 [1.0 发布说明](docs/RELEASE-NOTES-1.0.md)）。
 
-- **无线链路已在开发车上跑通。** 比亚迪宋 Plus（Android 10）+ Mate 80 Pro Max：手机弹出 HiCar
-  提示、六位连接码被接受、出画面、有声音、点按/滑动/返回/主页可用、配对过一次后免码回连。那一次
-  的日志在 [docs/HICAR_MIGRATION.md](docs/HICAR_MIGRATION.md) §7.49。
-- **之后新增的功能只在编译和单测里跑过，还没有上车。** 多指触控、清晰度/帧率档位、音频按用途分路
-  与声道选择、扫码配对、热点懒开、车机主动回连、恢复车机自己的 Wi-Fi、随速增益（音乐/导航/通话）、
-  有线 NCM 通路，都是「编译通过 + 单测覆盖」。哪些还没有上车，设置页的「关于」一节写明了。
-- **有线 HiCar 还没有端到端会话。** 实车上已经走到「car-info 被接受、手机重新枚举」这一步，
-  但还没成功建起 NCM 网卡与隧道，见
-  [docs/HICAR_WIRED.md](docs/HICAR_WIRED.md)。
+- **有线链路已在实车上端到端跑通。** 比亚迪宋 Plus（Android 10）+ Mate 80 Pro Max，插数据线：
+  手机弹 HiCar 提示、六位码被接受、出画面、有声音、点按/滑动/返回/主页可用。2026-12-04 与
+  2026-12-05 两次会话：画面 7200 帧 0 丢、手机画面 1920×942 解密输出 1920×944 且两侧无黑边、
+  下行 AAC 48 kHz 立体声两路（1008 / 1512）、语音助手 9 次会话全部走完且有两次送满 10 秒人声。
+  证据在 [docs/HICAR_MIC_RESEARCH.md](docs/HICAR_MIC_RESEARCH.md) §11 与
+  [docs/HICAR_AUDIO.md](docs/HICAR_AUDIO.md)。
+- **无线链路没打通。** 广播确实在空口上（`0xFDEE`），但用的是可解析私有地址，手机没有 BR/EDR
+  地址可拨，所以不弹框；改这个要动 ROM。请用数据线，原因见
+  [docs/HICAR_MIGRATION.md](docs/HICAR_MIGRATION.md) §7.10。
+- **上车验过的功能**：有线 NCM 通路、画面尺寸协商、音频分路与声道选择、输出音量、麦克风上行、
+  触摸与返回/主页、扫码配对、插线自动启动。
+- **只在编译与单测里跑过的**：方向盘/媒体键转发、多指触控、随速增益的听感、清晰度/帧率档位的观感、
+  热点懒开与主动回连（都属于无线一侧，目前用不上）。设置页「关于」一节也写了这一层。
 - **HUD 与仪表盘输出没有实现。** 它们属于 CarPlay 时期的功能，随那套代码一起删除了。
 
 ## 它能做什么
@@ -66,7 +71,7 @@ Android 6 起 `BluetoothAdapter.getAddress()` 只给 `02:00:00:00:00:00`。所�
   的公钥交给 adbd，已信任时立即通过，未信任时车机弹一次「允许 USB 调试吗」；无线 adb 常开就不用插线。
 - **数据线优先**：插上线就断开无线数据通路、改在线的隧道地址上服务同样的三个端口；拔线后自动
   重开无线。有线期间不开热点、不回答 Wi-Fi 凭据、也不为热点空等。这条链路已与 OpenHC 逐项对照
-  （产品号判定、device id 同源、每次插线只发一次、授权轮询），仍缺一次成功的端到端会话，
+  （产品号判定、device id 同源、每次插线只发一次、授权轮询），并已在实车上端到端跑通，
   见 `docs/HICAR_WIRED.md`。
 - **桌面上第二个入口**：「HiCar 设置」图标打开同一个 Activity 并直接展开设置页，连接中想改设置
   不必在画面上找那个小入口。它是独立的入口 Activity，不是 `activity-alias`——alias 在不少桌面上
@@ -80,7 +85,7 @@ Android 6 起 `BluetoothAdapter.getAddress()` 只给 `02:00:00:00:00:00`。所�
 - 停止接收端时，会把车机自己的 Wi-Fi 要回来。
 - 可选的无障碍服务替用户按系统 USB 授权弹窗上的「允许」；它只认同时提到 USB 且有确认按钮的窗口。
 - **有线 HiCar** 在用户态实现（CDC-NCM 接口、NTB16 组帧、自答 ARP、`VpnService` TUN、两条传输
-  线程），因为这台车机的内核没有 `rndis_host`。默认关闭，未验证。
+  线程），因为这台车机的内核没有 `rndis_host`。默认开启，已在实车上跑通。
 
 ## 环境要求
 
@@ -154,7 +159,7 @@ release 构建只有旧的 CarPlay 身份需要 `DIPLAY_AUTH_ASSETS_DIR`，这�
 - [在电脑上能测到什么（以及测不到什么）](docs/HICAR_REMOTE.md) · 远程调试脚本 `scripts/hicar-live.sh`
 - [从 OpenHC 借鉴了什么、明确不做什么](docs/OPENHC_COMPARISON.md)
 - [CarPlay 删除：边界与进度](docs/CARPLAY_REMOVAL.md)
-- [变更日志](CHANGELOG.md) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)
+- [1.0 发布说明](docs/RELEASE-NOTES-1.0.md) · [变更日志](CHANGELOG.md) · [第三方声明](docs/THIRD_PARTY_NOTICES.md)
 
 ## 来源与许可
 
