@@ -18,10 +18,10 @@
 | `shared` | `shared/` | **HiCar 协议栈本体**：BLE 广播与发现、HiChain、DMSDP、HiSight 视频、音频分路、有线 NCM/VPN、车机按键与车速 |
 | `mobile` | `mobile/` | 唯一带 `applicationId = com.anye1998.hiplay` 的 APK 壳；只有清单、资源、签名配置，**没有 Java/Kotlin 源文件** |
 | `hicar-auth` | `hicar-auth/` | 原生 HiChain（C/C++ + JNI 封装） |
-| `site` | `site/` | 项目网页（GitHub Pages） |
 
 依赖方向：`mobile → common + shared`；`common → shared`；`shared → hicar-auth`。协议能力全部沉在 `shared`，
-UI 层只接缝调用。`automotive` 与 `samples/` 已于 2026-11-29 删除（CarPlay 遗留）。
+UI 层只接缝调用。`automotive` 与 `samples/` 已于 2026-11-29 删除（CarPlay 遗留）；`site/`（多语种
+CarPlay 下载页）与发布它的 `pages.yml` 已于 2026-12-08 删除——本项目的包只从 GitHub Releases 取。
 
 ---
 
