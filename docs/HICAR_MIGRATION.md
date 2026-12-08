@@ -89,6 +89,10 @@ HiChain 鉴权已按公开实现集成：`:hicar-auth` 模块把 OpenHarmony 的
 
 ## 3. 检查更新模块的镜像策略
 
+> **已经不在了（2026-12-08）**：更新检查模块随 CarPlay 代码一起删除，`version.json` 清单、写它的那段
+> 发布作业、以及读它的下载站点全部下线。本节与下一节保留为当时的排查记录；现在的发布就是「GitHub
+> Release 里一个 APK 加一份 `SHA256SUMS.txt`」。
+
 | 阶段 | 顺序 | 说明 |
 | --- | --- | --- |
 | 查询 | `api.github.com` →（失败）→ `raw.githubusercontent.com/…/main/version.json` → `ghfast.top` → `gh-proxy.com` | **不对 API 走公共代理**：公共镜像通常不转发 `api.github.com`，代理只会返回错误页 |
@@ -126,15 +130,16 @@ HiChain 鉴权已按公开实现集成：`:hicar-auth` 模块把 OpenHarmony 的
 | --- | --- |
 | push 到 `main` | debug APK（Artifact `debug-apk`）+ release APK（Artifact `release-apk`） |
 | 手动 `workflow_dispatch` | 同上 |
-| push `v*` tag | 同上，并创建 GitHub Release，附 APK + `SHA256SUMS.txt` + `version.json` |
+| push `v*` tag | 同上，并创建 GitHub Release，附 APK + `SHA256SUMS.txt` |
 
 - **签名缺失不影响构建**：`mobile/build.gradle.kts` 只在 `ANDROID_KEYSTORE_PATH` 指向真实文件时才注册
-  签名配置，否则产出 `mobile-release-unsigned.apk`；未签名的 tag 构建**不会**发布 `version.json`，
-  以免把无法安装的包推给自动更新。
+  签名配置，否则产出 `mobile-release-unsigned.apk`。这种包会照常挂到 Release 上（名字里带 `unsigned`），
+  装不上是显式的，不再有「要不要推给更新器」这一层判断——更新器已经没有了。
 - **失败阶段可见**：构建日志经 `tee` 落盘，失败时跑 `scripts/build_stage_report.py`，
   输出 `FAILED STAGE: DEPENDENCY RESOLUTION | NDK BUILD | KOTLIN COMPILE | RESOURCES / PACKAGING | LINT`
   并以 `::error` 注解显示在 Actions 摘要里。
-- `[skip ci]` 由发布作业写入 `version.json` 提交时带上，避免触发循环构建。
+- 发布作业不再回写仓库：原来它会把 `version.json` 以 `[skip ci]` 提交回 `main`（那是“不重建”守卫的
+  唯一用途），现在这一段连同守卫一起删了，`publish` 只负责上传工件。
 
 需要的 Secrets（可选）：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
 

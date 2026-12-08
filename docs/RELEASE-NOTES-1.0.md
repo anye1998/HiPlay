@@ -69,7 +69,8 @@ OpenHarmony `deviceauth_lite` / `huks_lite`（Apache-2.0）。详见 `docs/THIRD
   两把密钥不同，签名一旦变化，Android 只允许先卸载再装，而卸载会清掉 `app_hicar-huks` 里的配对密钥
   （手机要重新输码）。所以替换安装请用上面那个 debug 包，除非你愿意重配一次。
 - `version.json`（站点的「有新版本」清单）这次没有跟着改：它只登记 release keystore 签名的包，
-  不该把 debug 包推给更新检查。
+  不该把 debug 包推给更新检查。（发 1.0 之后，那套清单连同下载站点在 2026-12-08 一并删除——
+  应用内本来就没有更新检查模块，发布只剩 GitHub Release 里的 APK 与 `SHA256SUMS.txt`。）
 
 ## 这一版对应的提交
 

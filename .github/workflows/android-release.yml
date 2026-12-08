@@ -1,7 +1,8 @@
 name: Android APK
 
-# Main branch, tags and manual runs all produce APKs. Only tags publish a release, and only a
-# signed release writes version.json, so the in-app updater never offers an APK that cannot install.
+# Main branch, tags and manual runs all produce APKs. Only tags publish a release. The APK and its
+# checksum are the whole artifact: this app has no update checker, and the download site that used to
+# read a version.json manifest was removed on 2026-12-08.
 on:
   push:
     branches: [main]
@@ -17,8 +18,6 @@ concurrency:
 
 jobs:
   build:
-    # The release job commits version.json with [skip ci]; that commit must not rebuild.
-    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -119,35 +118,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-
+      # No checkout: the job only uploads the artifact to a release. It used to check out main so it
+      # could commit version.json there, which no longer happens.
       - uses: actions/download-artifact@v4
         with:
           name: release-apk
           path: artifacts
 
-      - name: Checksums, release notes and the fallback manifest
-        id: package
+      - name: Checksums
         run: |
           set -euo pipefail
           cd artifacts
           APK=$(ls *.apk | head -1)
-          # A tag build always has a release APK; only a signed one may be offered as an update.
-          case "$APK" in
-            *unsigned*) SIGNED=false ;;
-            *) SIGNED=true ;;
-          esac
           sha256sum "$APK" > SHA256SUMS.txt
-          DIGEST=$(cut -d' ' -f1 SHA256SUMS.txt)
-          URL="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/$APK"
-          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
-          python3 -c 'import json,sys; version,apk,url,digest=sys.argv[1:5]; print(json.dumps({"version": version, "apk": apk, "url": url, "sha256": digest, "notes": "Published from tag " + version}, indent=2))' \
-            "${GITHUB_REF_NAME}" "$APK" "$URL" "$DIGEST" > version.json
-          cat version.json
+          cat SHA256SUMS.txt
 
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
@@ -155,21 +139,5 @@ jobs:
           files: |
             artifacts/*.apk
             artifacts/SHA256SUMS.txt
-            artifacts/version.json
           fail_on_unmatched_files: true
           generate_release_notes: true
-
-      - name: Publish version.json to main for the mirror fallback
-        if: steps.package.outputs.signed == 'true'
-        run: |
-          set -euo pipefail
-          cp artifacts/version.json version.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add version.json
-          if git diff --cached --quiet; then
-            echo "version.json already current"
-            exit 0
-          fi
-          git commit -m "chore(release): publish version.json for ${GITHUB_REF_NAME} [skip ci]"
-          git push origin HEAD:main
