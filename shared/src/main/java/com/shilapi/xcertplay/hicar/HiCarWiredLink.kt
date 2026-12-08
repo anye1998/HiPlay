@@ -199,7 +199,14 @@ internal class HiCarWiredLink(
                     val owned = portOn == device.deviceName || (path != null && portOn == null)
                     val waiting = pendingDevice?.deviceName == device.deviceName
                     onLog("USB: device detached${describe(device)}")
-                    if (owned) teardown("the cable was unplugged")
+                    if (owned) {
+                        teardown("the cable was unplugged")
+                    } else if (path == null && port == null) {
+                        // Nothing was carrying, so there is no link to end — but this insertion's
+                        // consent flag must not survive it: with it set, the next insertion could no
+                        // longer raise the dialog after a refused tunnel and would sit dead.
+                        vpnAsked = false
+                    }
                     if (waiting) {
                         afterPermission = null
                         pendingDevice = null
