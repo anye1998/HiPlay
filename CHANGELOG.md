@@ -1,4 +1,7 @@
-# Unreleased — audio fixes on `fix/audio-drop-and-first-prompt`
+# Unreleased — the four faults from the 2026-12-08 session
+
+On the branches `fix/audio-drop-and-first-prompt` (1.0.1) and
+`fix/cable-replug-and-wireless-redial` (1.0.2), not in `main` yet.
 
 - **Re-plugging the cable did nothing until the app was killed.** The 2026-12-08 report: the cable
   works, it is pulled out, it is plugged back in, and the receiver sits there. Three separate
