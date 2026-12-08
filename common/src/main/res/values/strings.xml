@@ -180,7 +180,7 @@
     <string name="section_connection">连接</string>
     <string name="section_diagnostics">诊断</string>
     <string name="section_about">关于</string>
-    <string name="about_body">HiCar 接收端（实验）。有线链路已在车上跑通；无线链路（5 GHz 热点 + 蓝牙认证）还没打通，手机目前拨不过来。方向盘按键、多指触控、随速音量、音乐与导航各自的输出音量、画面档位、扫码配对已加入，其中方向盘按键与多指触控还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
+    <string name="about_body">HiCar 接收端（实验）。有线和无线两条链路都已在车上跑通（无线＝BLE 广播 + 5 GHz 接入点 + 蓝牙认证）。方向盘按键、多指触控、音乐与导航各自的输出音量、随速音量、画面档位、扫码配对已加入，其中方向盘按键、多指触控与输出音量还没有实车验证，相关设置标了「实验」。HUD 与仪表盘输出未实现。</string>
     <string name="about_version">HiCar 接收端 %1$s</string>
     <string name="about_pitch">把手机上的 HiCar 接到这块车机屏：无线走蓝牙广播 + 5 GHz 接入点，有线走 USB 网卡 + VPN。</string>
     <string name="about_license">GPL-3.0-only · 部分实现移植自 GGBondLab/OpenHC</string>
