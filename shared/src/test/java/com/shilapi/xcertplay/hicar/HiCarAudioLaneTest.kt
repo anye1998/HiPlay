@@ -113,6 +113,40 @@ class HiCarAudioLaneTest {
     }
 
     @Test
+    fun `the music lane waits out the grace before following a prompt`() {
+        // 2026-12-08: the split notice arrived 5 ms after the prompt did, and moving inside that gap
+        // built a track on the navigation channel and tore it down again — cutting the first word.
+        val channels = HiCarAudioSettings(mediaStream = 3, navigationStream = 14)
+        assertEquals(3, channels.streamForMedia(navigationPrompt = true, navigationSplit = false, promptAgeMillis = 0))
+        assertEquals(3, channels.streamForMedia(navigationPrompt = true, navigationSplit = false, promptAgeMillis = 5))
+        assertEquals(
+            3,
+            channels.streamForMedia(
+                navigationPrompt = true,
+                navigationSplit = false,
+                promptAgeMillis = HiCarAudioSettings.PROMPT_GRACE_MILLIS - 1,
+            ),
+        )
+        assertEquals(
+            14,
+            channels.streamForMedia(
+                navigationPrompt = true,
+                navigationSplit = false,
+                promptAgeMillis = HiCarAudioSettings.PROMPT_GRACE_MILLIS,
+            ),
+        )
+    }
+
+    @Test
+    fun `a phone that splits never moves the music lane, however long the prompt talks`() {
+        val channels = HiCarAudioSettings(mediaStream = 3, navigationStream = 14)
+        assertEquals(
+            3,
+            channels.streamForMedia(navigationPrompt = true, navigationSplit = true, promptAgeMillis = 60_000),
+        )
+    }
+
+    @Test
     fun `the output level is a percentage of what the phone sent, never a boost`() {
         // 100 % is the phone's own level: the sink adds nothing, so an install that never touches
         // this control behaves exactly as it did before the control existed.

@@ -1,3 +1,30 @@
+# Unreleased — audio fixes on `fix/audio-drop-and-first-prompt`
+
+- **A log line could silence the music for the rest of the drive.** The 2026-12-08 log ends the media
+  lane with `audio: media playback stopped (IllegalFormatConversionException)` 180 s into a six-minute
+  session, and every later heartbeat still said `audio=playing` because the datagrams kept arriving —
+  the play thread had simply ended. The limiter line had been split into two literals with `.format`
+  applied to the second one only, so `%d of %d samples` was given three doubles first. Every line the
+  audio sink logs is now built by a typed function in `HiCarAudioText` (and formatted with
+  `Locale.ROOT`), `HiCarAudioTextTest` formats each one, and a lane no longer dies from a bad block:
+  `run()` catches per block, rebuilds the decoder and track, backs off, and logs
+  `audio: <lane> recovered from <reason> (n so far)`. A play thread that has stopped is also started
+  again on the next frame, which is the case the old code could never leave.
+- **The first prompt of a session came out of the music channel.** The frame that says guidance is
+  talking arrives *before* the notice that the phone splits the prompt into its own lane — 5 ms
+  earlier in that same log. Until the split notice landed, a packet numbered on the split bus was
+  routed as music, so the prompt's first syllable played through the music track. The router now takes
+  the navigation-focus frame as evidence (`navigating`), so bus 0 is guidance from the first packet.
+  On the music side, the lane no longer chases a prompt immediately either: it waits
+  `HiCarAudioSettings.PROMPT_GRACE_MILLIS` (250 ms), which is long enough to catch that pair and short
+  enough that a phone which really mixes guidance into the music has moved before the first syllable.
+  The old behaviour built a track on the navigation channel and tore it down again inside 5 ms.
+- **Audio focus is logged, and a duck is no longer a pause.** A head unit's own prompts ask for room
+  rather than taking the session away; that now plays the music at 20 % instead of stopping and
+  rebuilding it, and every focus transition prints a line (`audio: focus lost for now; the music lane
+  pauses`). Without it, a session that went quiet because the car took the focus looked exactly like a
+  broken stream.
+
 # 1.0 — HiCar only, 2026-12-05
 
 The first version that does the whole job on a car: wired HiCar runs end to end on a BYD 宋Plus

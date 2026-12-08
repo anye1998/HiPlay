@@ -67,6 +67,15 @@ internal class HiCarAudioReceiver(
         if (media.router.splitting) sink.splitAudio = true
     }
 
+    /**
+     * The phone's navigation-focus frame, which arrives *before* the split notice does.
+     *
+     * Handing it to the router is what keeps the first packet of the first prompt out of the music
+     * lane: a packet numbered on the split bus belongs to the prompt, and this is the earliest
+     * evidence that a prompt is the thing that is talking.
+     */
+    fun onPhoneNavFocus(active: Boolean) = media.router.onNavigationFocus(active)
+
     init {
         socket.soTimeout = RECEIVE_TIMEOUT_MILLIS
         Thread({ receive() }, "hicar-audio-udp").also {

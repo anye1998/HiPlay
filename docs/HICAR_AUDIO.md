@@ -433,3 +433,73 @@ range; using the SSRC` 就是我自己写下的错误证据。
 这台车的手机是分两路的（见 2026-11-29 19:52 一节），所以正常情况下两路各调各的。
 
 设置页文字：「输出音量」在「声音」页第一屏，音乐/导航各一行，行内同时给百分比与 dB，滑杆按 5% 一档。
+
+## 2026-12-08（1.0.1）：两个声音故障——第一声走错声道，和「过一会儿全没了」
+
+同一次实车会话（无线，1920×942，6 分钟）里暴露了两个独立问题，日志都是现成的证据。
+
+### 1. 一段时间后声音完全消失：一行日志把播线程打死了
+
+```
+audio: 7200 PCM block(s) on media (+4.7 dB); frames by stream: 1000=3396, 1008=6972, 1512=231
+audio: media playback stopped (IllegalFormatConversionException)
+```
+
+之后每个心跳都还写着 `audio=playing`，包也一直进来（22500 个、0 丢），但 `decoded` 停在 7200 ——
+**播放线程已经退出**，而且 `startWorker()` 看到 `worker != null` 就不再重开，所以整个会话再也没有声音。
+
+原因是我在 0.2.48 加输出电平时把限幅日志拆成了两段字面量：
+
+```kotlin
+"audio: … gain %+.1f dB (speed %+.1f, level %+.1f), " +
+    "limiter engaged on %d of %d samples".format(gain, speedDb, levelDb, limited, samples)
+```
+
+Kotlin 里 `.format` 只绑定**第二段**字符串，于是 `%d of %d` 先收到三个 `Double` ——
+`IllegalFormatConversionException`。它只在「限幅器真的介入 + 正好是第 400 的整数倍那一块」时抛出，
+所以开车前 3 分钟一切正常，之后才突然安静。
+
+改法分三层：
+
+1. **格式化不再手写**：`HiCarAudioText` 用带类型的参数拼每一条日志，`HiCarAudioTextTest` 把每条都格式化
+   一遍，写错就是红测试，不是哑掉的车。
+2. **一块失败不许终止 lane**：`run()` 改为逐块 try/catch，失败就丢掉解码器与 track、退避后重建，并记
+   `audio: <lane> recovered from <reason> (n so far)`；前三次与每 20 次记一行。
+3. **线程停了要能自己起来**：`startWorker()` 检查 `isAlive`，发现线程已死且还有帧进来就重开，并记
+   `audio: <lane> play thread had stopped; started again because frames are still arriving`。
+
+### 2. 第一声导航从音乐声道出来：分流通知晚到 5 ms
+
+```
+21:26:5x nav focus: guidance is talking (com.amap.hmapp); the speaker follows
+21:26:5x audio: guidance is talking; the music lane moves to 声道 14 in 250 ms unless the phone splits…
+21:26:5x phone audio focus: type 14, split; wants focus; usage 12 (navigation)
+21:26:5x the phone splits its audio (split focus message): bus 8 is music, bus 0 is its own lane
+```
+
+「导航开始说话」这条比「手机把播报分到自己那一路」早到 5 ms。这 5 ms 里到达的 bus 0 包，旧规则按
+「还没证明分流」当音乐处理，于是播报的第一个音节从音乐 track 出来；而音乐 track 当时又被上一条消息
+推去声道 14、再被分流消息推回来 —— 一次 5 ms 内的「建 track → 拆 track」，把这一声也切了。
+
+- **路由**：`HiCarAudioRouter` 多一个 `navigating` 状态，由「导航开始说话」这条帧设置。bus 0 的包在
+  `splitting || navigating` 时直接走 `splitRoute`（导航），第一个包就是导航。
+- **不再抢动音乐**：`streamForMedia()` 增加 `promptAgeMillis`，只有提示开始说话满
+  `PROMPT_GRACE_MILLIS = 250 ms` 且仍没有分流证据，才把音乐 lane 挪到导航声道。真分流的手机永远不挪，
+  真混音的手机在第一声之前就挪完了。
+
+### 顺带：焦点有声了，duck 不再等于 pause
+
+`requestFocus()` 的监听器原来什么都不记，而且把 `LOSS_TRANSIENT_CAN_DUCK` 也当成「失去焦点」→
+音乐 lane 停写。车机自己的提示音、雷达声都会走到这条路上。现在：
+
+- 每次焦点变化记一行（`audio: focus lost for now; the music lane pauses` / `…the system wants room…`）；
+- `CAN_DUCK` 只是把音量降到 `SYSTEM_DUCK_LEVEL`（20%），`setWillPauseWhenDucked(false)` 让系统送这个
+  回调而不是直接暂停；真正的 `LOSS` / `LOSS_TRANSIENT` 仍然暂停。
+
+### 下一次上车要看什么
+
+- 播报第一声是否从导航声道出来（日志里 `navigation lane started, … 声道 14` 应出现在第一条
+  `guidance is talking` 之后、且没有 `media lane moved to 声道 14`）。
+- 长会话里 `PCM block(s)` 的计数要一直长到会话结束；出现 `recovered from` 说明还有别的坏块，把那行
+  发回来。
+- 若某次静音，日志里应能直接读出原因：`focus … pauses`、`play thread had stopped`、或 `recovered from`。

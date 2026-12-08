@@ -62,11 +62,18 @@ data class HiCarAudioSettings(
      *   way a prompt can follow the navigation volume — instead of being played at the music's level
      *   and ducked with it — is to move this stream to the navigation channel while it talks.
      *
-     * The second behaviour is what the build before the OpenHC port did on every sound, and losing
-     * it there is why guidance and music stopped being separable.
+     * [promptAgeMillis] exists because the two situations are told apart by a message that can arrive
+     * a few milliseconds *after* the one saying guidance has started: on 2026-12-08 the split notice
+     * came 5 ms after the prompt did, and moving at once meant building a track on the navigation
+     * channel and tearing it down again inside that window — which cut the first word of the prompt.
+     * So the move waits [PROMPT_GRACE_MILLIS]; a phone that splits never gets moved at all.
      */
-    fun streamForMedia(navigationPrompt: Boolean, navigationSplit: Boolean): Int =
-        if (navigationPrompt && !navigationSplit) {
+    fun streamForMedia(
+        navigationPrompt: Boolean,
+        navigationSplit: Boolean,
+        promptAgeMillis: Long = Long.MAX_VALUE,
+    ): Int =
+        if (navigationPrompt && !navigationSplit && promptAgeMillis >= PROMPT_GRACE_MILLIS) {
             streamFor(HiCarAudioRoute.NAVIGATION)
         } else {
             streamFor(HiCarAudioRoute.MEDIA)
@@ -87,6 +94,16 @@ data class HiCarAudioSettings(
 
         /** The level at which [levelDb] returns silence; `HiCarPcmGain` already clamps to -60 dB. */
         const val MUTE_DB = -60.0
+
+        /**
+         * How long the music lane waits before following a prompt onto the navigation channel.
+         *
+         * The phone announces "guidance is talking" before it says whether it split the prompt into
+         * its own lane, and the second message can be milliseconds behind the first. Long enough to
+         * catch that pair, short enough that a phone which really mixes guidance into the music has
+         * moved by the time the prompt's first syllable is out.
+         */
+        const val PROMPT_GRACE_MILLIS = 250L
 
         /**
          * The highest number a head unit might use for its own channels.

@@ -1784,6 +1784,9 @@ class HiCarController(
      */
     private fun routeNavigation(active: Boolean) {
         val sink = speaker ?: return
+        // The router needs this too, and needs it first: whether a prompt has started talking is the
+        // earliest evidence that a packet on the split bus is guidance rather than music.
+        speakerSession?.onPhoneNavFocus(active)
         // Guidance is a separate lane when the phone sends it separately, and in that case the duck
         // is already happening; when it is mixed into the music this message is the only warning, and
         // the media lane has to make room.

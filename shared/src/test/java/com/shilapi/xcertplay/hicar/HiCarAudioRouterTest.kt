@@ -41,10 +41,50 @@ class HiCarAudioRouterTest {
     @Test
     fun `before the phone splits, a bus 0 packet is still music`() {
         // The trap the receiver fell into: bus 0 exists in a mixed stream too, and moving it to the
-        // navigation channel would take the music with it.
+        // navigation channel would take the music with it. Nothing says a prompt is talking here.
         val router = HiCarAudioRouter()
         assertFalse(router.splitting)
         assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.SPLIT, usage = 0))
+    }
+
+    @Test
+    fun `a prompt that has started talking makes bus 0 guidance before the split notice arrives`() {
+        // 2026-12-08, 21:26: the frame saying guidance is talking arrived 5 ms *before* the split
+        // notice, and the packets in between went to the music lane — which is the first syllable of
+        // the first prompt being heard on the music channel.
+        val router = HiCarAudioRouter()
+        assertFalse(router.splitting)
+        router.onNavigationFocus(true)
+        assertEquals(HiCarAudioRoute.NAVIGATION, router.route(HiCarAudioBus.SPLIT, usage = 0))
+        // The music bus is untouched: only the split bus is claimed by a prompt.
+        assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.MUSIC, usage = 0))
+    }
+
+    @Test
+    fun `once the prompt stops, an unproven split goes back to music`() {
+        val router = HiCarAudioRouter()
+        router.onNavigationFocus(true)
+        router.onNavigationFocus(false)
+        assertFalse(router.navigating)
+        assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.SPLIT, usage = 0))
+    }
+
+    @Test
+    fun `a proven split keeps bus 0 on its route after the prompt stops`() {
+        // The tail of a prompt can arrive after the release, and the bus stays navigation because
+        // the split notice has been seen.
+        val router = HiCarAudioRouter()
+        router.onNavigationFocus(true)
+        router.onFocus(split = true, request = true, route = HiCarAudioRoute.NAVIGATION, multiPolicy = false)
+        router.onNavigationFocus(false)
+        assertEquals(HiCarAudioRoute.NAVIGATION, router.route(HiCarAudioBus.SPLIT, usage = 0))
+    }
+
+    @Test
+    fun `a navigation usage on any bus is navigation without any state at all`() {
+        val router = HiCarAudioRouter()
+        assertEquals(HiCarAudioRoute.NAVIGATION, router.route(HiCarAudioBus.SPLIT, usage = 12))
+        assertEquals(HiCarAudioRoute.NAVIGATION, router.route(HiCarAudioBus.MUSIC, usage = 12))
     }
 
     @Test
@@ -120,8 +160,10 @@ class HiCarAudioRouterTest {
     fun `a new session forgets the split`() {
         val router = HiCarAudioRouter()
         router.onBus(HiCarAudioBus.MUSIC)
+        router.onNavigationFocus(true)
         router.reset()
         assertFalse(router.splitting)
+        assertFalse(router.navigating)
         assertEquals(HiCarAudioRoute.NAVIGATION, router.splitRoute)
         assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.SPLIT, usage = 0))
     }

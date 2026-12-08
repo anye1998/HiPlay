@@ -36,10 +36,32 @@ internal class HiCarAudioRouter(private val multiBus: Boolean = true) {
     var splitRoute = HiCarAudioRoute.NAVIGATION
         private set
 
+    /**
+     * Whether the phone last said a guidance prompt is talking.
+     *
+     * It is a third piece of evidence, and the earliest one: the "guidance is talking" frame arrives
+     * *before* the split notice, so the first packet of the first prompt used to be routed as music
+     * and heard on the music channel. On 2026-12-08 the split message came 5 ms after the prompt did,
+     * which is exactly one packet's worth.
+     */
+    var navigating = false
+        private set
+
     /** A new speaker session starts: forget what the previous one split. */
     fun reset() {
         splitting = false
         splitRoute = HiCarAudioRoute.NAVIGATION
+        navigating = false
+    }
+
+    /**
+     * The phone's navigation-focus frame: guidance has started talking, or has stopped.
+     *
+     * Nothing is logged here; the receiver prints that frame. The only thing this adds is that a
+     * packet on the split bus arriving between this frame and the split notice is guidance, not music.
+     */
+    fun onNavigationFocus(active: Boolean) {
+        if (multiBus) navigating = active
     }
 
     /**
@@ -87,8 +109,11 @@ internal class HiCarAudioRouter(private val multiBus: Boolean = true) {
             HiCarAudioRoute.MEDIA, null -> Unit
         }
         return when {
-            !multiBus || !splitting -> HiCarAudioRoute.MEDIA
-            bus == HiCarAudioBus.SPLIT -> splitRoute
+            !multiBus -> HiCarAudioRoute.MEDIA
+            // A packet numbered on the split bus is guidance: the phone only numbers a lane 0 when it
+            // has split guidance out. Waiting for `splitting` to be proven as well costs the first
+            // packet — the prompt's first syllable — and plays it on the music channel.
+            bus == HiCarAudioBus.SPLIT && (splitting || navigating) -> splitRoute
             else -> HiCarAudioRoute.MEDIA
         }
     }
