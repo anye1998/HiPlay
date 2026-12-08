@@ -1493,6 +1493,12 @@ class HiCarController(
                 entryPort = { if (liveKey != null) config.controlPort + 1 else null },
                 send = write,
                 onLog = onLog,
+                // A cable session teaches the car which phone it has been paired with, so the next
+                // wireless start can dial it instead of waiting for a tap on the phone.
+                onPhoneAddress = { address ->
+                    HiCarPhoneRegistry.remember(appContext, address)
+                    onLog("wired: $address is remembered as a phone this car may dial next time")
+                },
             )
             cableControl = control
             // The responder speaks first: the connectId frame, before the phone asks for anything.
@@ -1859,6 +1865,12 @@ class HiCarController(
         val business = thread("hicar-business") { acceptLoop(rfcomm::acceptBusiness, control = false, round) }
         onLog("HiCar listeners started: ${control.name}, ${business.name}")
         startWaitingHeartbeat(round)
+        // The phone is usually in the car — connected for calls — before this run starts, and in that
+        // case `ACTION_ACL_CONNECTED` never arrives: on 2026-12-08 the receiver sat watching for a
+        // broadcast that had already happened while the phone waited for a tap. Asking the system
+        // which phones are connected and dialling a known one is what starts the session with nobody
+        // touching the screen. Off this thread: the profile proxies are asynchronous.
+        if (wirelessWanted) redial?.dialKnownNow()
     }
 
     /**

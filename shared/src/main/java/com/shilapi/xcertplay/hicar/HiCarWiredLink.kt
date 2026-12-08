@@ -137,17 +137,27 @@ internal class HiCarWiredLink(
     @Volatile private var afterPermission: ((UsbDevice) -> Unit)? = null
 
     /**
-     * Whether this insertion has already been spent on a car-info block.
+     * Whether this insertion has already been spent on a car-info block, and how long until the
+     * phone will listen to another one.
      *
-     * The phone answers one block per insertion and then resets about 1.5 s later; a second block in
-     * the same insertion is ignored, and an immediate unplug-replug often is too (measured by OpenHC).
+     * On 2026-12-08 the driver pulled the cable, plugged it straight back in, and nothing happened:
+     * the refusal was correct (the phone ignores a block that soon after a re-plug) but it was only a
+     * log line, and nothing ever tried again — the port stayed dead until the app was restarted. The
+     * rule now also says *when* to try, and the wait happens on the carrier thread.
      */
-    @Volatile private var usedThisPlug = false
+    private val insertion = HiCarCableInsertion(REPLUG_HOLD_MS)
 
-    /** When the cable was last pulled, so a re-plug inside the hold is not mistaken for a fresh one. */
-    @Volatile private var unpluggedAt = 0L
     private var path: HiCarNcmDataPath? = null
     private var port: HiCarNcmUsb? = null
+
+    /**
+     * The device the open [port] belongs to.
+     *
+     * A port whose device has left the bus can never carry anything again, and leaving it set made
+     * [pollPort] skip every later insertion — the second way this link could stay dead until a
+     * restart. Kept as a name because the same phone re-enumerates as a different device instance.
+     */
+    @Volatile private var portOn: String? = null
 
     /** The phone's own address on the cable, once it has announced it. */
     val phoneAddress: String? get() = path?.phoneAddress
@@ -183,13 +193,31 @@ internal class HiCarWiredLink(
 
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val device = deviceOf(intent) ?: return
+                    // Only the device this link is built on can end it. A stick pulled out of another
+                    // port used to tear a working projection down, because every detach was treated
+                    // as "the cable was unplugged".
+                    val owned = portOn == device.deviceName || (path != null && portOn == null)
+                    val waiting = pendingDevice?.deviceName == device.deviceName
                     onLog("USB: device detached${describe(device)}")
-                    teardown("the cable was unplugged")
-                    afterPermission = null
-                    pendingDevice = null
+                    if (owned) teardown("the cable was unplugged")
+                    if (waiting) {
+                        afterPermission = null
+                        pendingDevice = null
+                    }
                     askedAt = 0L
                     askCount = 0
-                    if (usedThisPlug) unpluggedAt = System.currentTimeMillis()
+                    // Recorded for every detach: the insertion rule only uses it when a block was
+                    // actually spent, and the phone re-enumerating also emits one.
+                    insertion.unplugged(System.currentTimeMillis())
+                    // The kernel reuses device names, so a phone that comes back as /001/008 again
+                    // must not be skipped by the poll as "already tried".
+                    tried.remove(device.deviceName)
+                    if (owned) {
+                        onLog(
+                            "wired: the port is free; a phone plugged back in is driven again " +
+                                "with a fresh car-info block",
+                        )
+                    }
                 }
             }
         }
@@ -216,7 +244,7 @@ internal class HiCarWiredLink(
         // A phone already plugged in when the receiver started is the normal case on a car that boots
         // with the cable attached — and the case a manifest receiver leaves behind when the launch of
         // the activity is what started this run.
-        val present = runCatching { manager?.deviceList?.values?.toList() }.getOrNull().orEmpty()
+        val present = devices()
         present.forEach { onLog("wired: already on the port${describe(it)} — ${label(phoneMode(it))}") }
         // A device already in the NCM layout is the one to drive; otherwise take any Huawei phone on
         // the port and try, rather than deciding from its product id that it is not worth asking.
@@ -245,16 +273,29 @@ internal class HiCarWiredLink(
         while (!closed) {
             Thread.sleep(PORT_POLL_MILLIS)
             if (closed) return
-            val devices = runCatching { manager?.deviceList?.values?.toList() }.getOrNull().orEmpty()
-            tried.retainAll(devices.map { it.deviceName }.toSet())
+            val present = devices()
+            tried.retainAll(present.map { it.deviceName }.toSet())
+            // A permission wait that belongs to a device which has left the port would block every
+            // later insertion until its own 60 s window ran out — on a driver who replugged quickly,
+            // that is the "nothing happens" this port kept reporting.
+            val waiting = pendingDevice
+            if (waiting != null && present.none { it.deviceName == waiting.deviceName }) {
+                afterPermission = null
+                pendingDevice = null
+                onLog("wired: the phone that was waiting for permission is gone; the port is free again")
+            }
             if (afterPermission != null || path != null || port != null) continue
-            val next = devices.firstOrNull { phoneMode(it) != PhoneMode.NOT_A_PHONE && it.deviceName !in tried }
+            val next = present.firstOrNull { phoneMode(it) != PhoneMode.NOT_A_PHONE && it.deviceName !in tried }
                 ?: continue
             tried.add(next.deviceName)
             onLog("wired: the port has a phone the attach broadcast did not report; starting with${describe(next)}")
             bring(next)
         }
     }
+
+    /** Everything currently on the USB bus; empty rather than throwing when the manager is gone. */
+    private fun devices(): List<UsbDevice> =
+        runCatching { manager?.deviceList?.values?.toList() }.getOrNull().orEmpty()
 
     override fun close() {
         if (closed) return
@@ -272,6 +313,15 @@ internal class HiCarWiredLink(
      * enumeration poll with it, and none of that belongs on a UI or Bluetooth thread.
      */
     private fun bring(device: UsbDevice) {
+        // A link that is already carrying is left alone: a second device on the same port (a stick,
+        // a second phone) is not a reason to interrupt a projection.
+        if (up) {
+            onLog("wired: the cable is already carrying packets; ${device.deviceName} is not driven")
+            return
+        }
+        // Anything left over belongs to the insertion that ended. Holding it open makes the next
+        // attempt fail with "another app may hold it", which reads like a cable fault and is not one.
+        if (path != null || port != null) teardown("a new insertion replaced the one that was open")
         // Consent first, before anything is sent: a phone answers one car-info block per insertion,
         // and spending it on a session that cannot build a tunnel leaves the cable dead until the
         // driver unplugs (OpenHC checks this at the same point, for the same reason).
@@ -470,7 +520,7 @@ internal class HiCarWiredLink(
      */
     private fun switchToNcm(device: UsbDevice): Boolean {
         val usb = manager ?: return false
-        if (!maySpendThisPlug()) return false
+        if (!maySpendThisPlug(device)) return false
         val connection = runCatching { usb.openDevice(device) }.getOrNull() ?: run {
             onLog("wired: could not open ${device.deviceName}; another app may hold it")
             return false
@@ -502,7 +552,7 @@ internal class HiCarWiredLink(
                 onLog("wired: the phone did not take the switch request (expected ${packet.size} bytes)")
                 return false
             }
-            usedThisPlug = true
+            insertion.spent(device.deviceName)
             onLog(
                 "wired: waiting for the phone to appear as CDC-NCM " +
                     "(same product id, plus a class 2/13 control interface and a class 10 data one)",
@@ -518,6 +568,7 @@ internal class HiCarWiredLink(
             onLog("wired: the phone switched to the NCM layout${describe(match)} — ${label(phoneMode(match))}")
             port?.close()
             port = null
+            portOn = null
             return openAndRun(match)
         } finally {
             runCatching { connection.close() }
@@ -525,24 +576,46 @@ internal class HiCarWiredLink(
     }
 
     /**
-     * Whether this insertion may still be used.
+     * Whether a block may go out for [device] now, waiting out the phone's settle time when it is
+     * still running.
      *
-     * One block per insertion: after it the phone resets itself, and a second block in the same
-     * insertion — or an immediate unplug-replug — is ignored. Spending it would only waste the next
-     * insertion, so the hold is reported instead of being silently consumed.
+     * The rule is [HiCarCableInsertion]'s; this only carries it out. A [HiCarCableInsertion.Verdict.Wait]
+     * is slept off here, on the carrier thread, because the alternative — giving up — is what left the
+     * cable dead after a re-plug on 2026-12-08.
      */
-    private fun maySpendThisPlug(): Boolean {
-        if (!usedThisPlug) return true
-        if (unpluggedAt > 0 && System.currentTimeMillis() - unpluggedAt >= REPLUG_HOLD_MS) {
-            usedThisPlug = false
-            unpluggedAt = 0
-            return true
+    private fun maySpendThisPlug(device: UsbDevice): Boolean {
+        val verdict = insertion.check(device.deviceName, System.currentTimeMillis())
+        return when (verdict) {
+            is HiCarCableInsertion.Verdict.Send -> {
+                onLog("wired: car info may be sent — ${verdict.why}")
+                true
+            }
+
+            is HiCarCableInsertion.Verdict.Refuse -> {
+                onLog(
+                    "wired: ${verdict.why}; ${HiCarCableInsertion.REFUSE_HINT}. Nothing will be sent " +
+                        "on this insertion",
+                )
+                false
+            }
+
+            is HiCarCableInsertion.Verdict.Wait -> {
+                onLog(
+                    "wired: holding the car-info block for ${verdict.millis}ms — ${verdict.why}. " +
+                        "The insertion is not spent: it is sent as soon as the phone will take it",
+                )
+                var left = verdict.millis
+                while (left > 0 && !closed) {
+                    val step = minOf(left, 100L)
+                    Thread.sleep(step)
+                    left -= step
+                }
+                if (closed) return false
+                val again = insertion.check(device.deviceName, System.currentTimeMillis())
+                onLog("wired: ${verdict.millis}ms later, ${again.why}")
+                again is HiCarCableInsertion.Verdict.Send
+            }
         }
-        onLog(
-            "wired: this insertion already sent car info and the phone answers once per insertion; " +
-                "unplug the cable, wait ${REPLUG_HOLD_MS / 1000}s and plug it back in",
-        )
-        return false
     }
 
     private fun ncmDeviceNames(usb: UsbManager): Set<String> = runCatching {
@@ -562,7 +635,20 @@ internal class HiCarWiredLink(
         // Already carrying, or opened and waiting for the tunnel's consent: do not open the same
         // device twice — the second claim of the control interface fails and reads like a cable fault.
         if (path != null) return true
-        port?.let { open -> return beginCarrying(open) }
+        port?.let { open ->
+            // A port whose device has left the bus belongs to the insertion before this one. Reusing
+            // it fails every later attempt and — because pollPort skips while a port is set — used to
+            // leave the cable dead until the app was restarted.
+            val onBus = portOn?.let { name -> devices().any { it.deviceName == name } } ?: false
+            if (onBus) return beginCarrying(open)
+            onLog(
+                "wired: the open port was ${portOn ?: "of unknown device"}, which is no longer on the " +
+                    "port; dropping it and opening ${device.deviceName}",
+            )
+            runCatching { open.close() }
+            port = null
+            portOn = null
+        }
         if (!usb.hasPermission(device)) {
             onLog(
                 "wired: ${device.deviceName} is a new device instance, so its own USB grant is needed " +
@@ -573,6 +659,7 @@ internal class HiCarWiredLink(
         }
         val ncm = HiCarNcmUsb.open(usb, device, onLog) ?: return false
         port = ncm
+        portOn = device.deviceName
         onLog("wired: ${ncm.describe()}")
         return beginCarrying(ncm)
     }
@@ -607,6 +694,7 @@ internal class HiCarWiredLink(
             onLog("wired: no tunnel, so the cable carries nothing")
             ncm.close()
             port = null
+            portOn = null
             return false
         }
         val address = ipv4(hostAddress) ?: return false
@@ -668,6 +756,7 @@ internal class HiCarWiredLink(
         data?.stop()
         port?.close()
         port = null
+        portOn = null
         HiCarWiredVpn.close(appContext)
         val wasUp = up
         up = false

@@ -325,3 +325,51 @@ if (data.optBoolean("usb_connection", false)) throw HiCarWireException("usb conn
 **下一个断点应该是**：`HiCar handshake: has_pin=true usb_connection=true version=A_0` →
 `HiCar handshake: the phone asked for a code; the one on screen is being sent with the answer` →
 HiChain 在 TCP 上跑出 32 字节密钥 → 扣住的业务 20 请求被回以端口 4006 → 手机拨 4006/4007。
+
+## 七、2026-12-08：拔掉数据线、再插回去，什么都没有发生
+
+用户实述：有线连上以后拔掉线，连接中断（正常）→ 再把线插回去，**没有任何反应**，只有把应用从后台
+杀掉重进才恢复。
+
+这不是"偶发"，是代码里三条各自独立的死路叠在一起，而且三条**都只写日志、不重试**，所以从驾驶位看
+就是"什么都没发生"：
+
+| # | 死路 | 为什么看起来像没反应 |
+| --- | --- | --- |
+| 1 | `usedThisPlug` 是布尔值：一次插入发过车机信息后恒为 `true`，`maySpendThisPlug()` 只在"拔线后满 5 s"才放行，**不满就直接 `return false`** | 拔了线马上插回去（人手正常速度就是 1–3 s）→ 拒绝，只留一行日志 |
+| 2 | 拒绝之后**没有任何东西会再试**：`tried` 里已经有这台设备，`pollPort` 跳过它；插入广播只来一次 | 线插着，应用在等一个永不会再来的事件 |
+| 3 | 打开过的 `port` 只在 `teardown` 里清空，而 `pollPort` 的守卫是 `port != null → continue`；一旦某次插入留下一个"设备已经不在总线上"的端口，**后续每一次插入都被这一条跳过** | 同样：线插着，程序不动 |
+
+第 1 条还有个细节：`unpluggedAt` 只在 `usedThisPlug == true` 时记录，而"同一插入里第二次 `bring()`
+（广播一次、1 s 后的轮询又一次）"会让 `usedThisPlug=true` 但 `unpluggedAt=0`，此后**无论等多久都拒绝**。
+
+### 改法
+
+规则本身抽成了纯逻辑 `HiCarCableInsertion`（有单测），`HiCarWiredLink` 只负责执行：
+
+- **按设备名区分插入**：内核为每次插入分配新的 `/dev/bus/usb/00X/00Y`，名字不同就是**新插入**，直接放行；
+  名字相同才看时间。这样 90% 的重插不需要等。
+- **该等就等，不该拒就拒**：同一插入、线拔掉又插回、但还没满 5 s（手机在复位，早发会被忽略）→
+  `Verdict.Wait(剩余毫秒)`，在载体线程上**睡完再发**，并记一行
+  `wired: holding the car-info block for 3800ms — …；the insertion is not spent`。只有"同一插入、
+  线从没拔过"才拒绝，并把 `unplug` 的提示写进日志。
+- **插入识别随端口一起清**：`portOn` 记录端口属于哪台设备；`openAndRun` 发现它已不在总线上就丢掉重开，
+  `pollPort` 的守卫因此不会再被一个死端口永久占住。
+- **拔线时把这一轮的痕迹擦干净**：`tried` 里删掉这台设备（内核会复用设备名）、等待授权的
+  `pendingDevice` 若已不在总线上就清掉（否则后续插入被它挡最多 60 s）、`bring()` 进来先
+  `teardown` 掉上一插入留下的 `path`/`port`，并明确拒绝"线已经在传包时又来了一台设备"。
+
+### 下次上车怎么确认
+
+拔线 → 插回，日志应出现（顺序固定）：
+
+```
+USB: device detached (…)
+wired: the port is free; a phone plugged back in is driven again with a fresh car-info block
+USB: device attached (…)
+wired: car info may be sent — /dev/bus/usb/001/00X is a new insertion (the block went to /dev/bus/usb/001/00Y)
+wired: car info 91 bytes -> 91 …
+```
+
+若重插太快，第二行会是 `holding the car-info block for …ms` 而不是 `may be sent`，随后仍应出现
+`car info … -> 91`——**关键是有下文**，而不是停住。

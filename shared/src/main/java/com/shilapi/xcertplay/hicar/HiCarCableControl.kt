@@ -52,6 +52,14 @@ internal class HiCarCableControl(
      */
     private val send: (ByteArray) -> Unit,
     private val onLog: (String) -> Unit,
+    /**
+     * Something worth remembering about the phone, once the cable session has a key.
+     *
+     * The phone announces its own Bluetooth address on this channel (TLV 8), and that address is the
+     * one the wireless side would have to dial. A cable session therefore teaches the car which phone
+     * it has been paired with, which is what makes the next wireless start possible without a tap.
+     */
+    private val onPhoneAddress: (String) -> Unit = {},
 ) {
     private val negotiator = HiCarChannelNegotiator(deviceId) { 0 }
     private val decoder = HiCarFrameDecoder()
@@ -59,6 +67,9 @@ internal class HiCarCableControl(
 
     /** The business-20 request that arrived before a key existed, with the kind it came in. */
     private var heldDataRequest: Pair<Int, ByteArray>? = null
+
+    /** The phone's own Bluetooth address, as announced on this channel; null when it never said. */
+    @Volatile private var phoneAddress: String? = null
 
     /** The one frame the responder sends before anything is asked for. */
     fun greeting(): ByteArray = HiCarWire.encode(
@@ -106,10 +117,11 @@ internal class HiCarCableControl(
                                 }
                             }
 
-                            TAG_BLUETOOTH_RESPONSE -> onLog(
-                                "cable: the phone's Bluetooth address is " +
-                                    String(field.value, StandardCharsets.US_ASCII),
-                            )
+                            TAG_BLUETOOTH_RESPONSE -> {
+                                val phone = String(field.value, StandardCharsets.US_ASCII).trim()
+                                phoneAddress = phone
+                                onLog("cable: the phone's Bluetooth address is $phone")
+                            }
 
                             else -> Unit
                         }
@@ -133,6 +145,10 @@ internal class HiCarCableControl(
      * listener is not opened before authentication, so the port did not exist yet.
      */
     fun onSessionKey() {
+        // The phone got through the handshake, so it is a phone this car has really talked to: that
+        // is the condition for dialling it later. Remembered before the early return below, because
+        // a phone that joined the DMSDP side is exactly as real as one that asked for it first.
+        phoneAddress?.takeIf { it.isNotEmpty() }?.let(onPhoneAddress)
         val (heldKind, heldValue) = synchronized(lock) {
             heldDataRequest.also { heldDataRequest = null }
         } ?: return

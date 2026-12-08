@@ -103,6 +103,74 @@ object HiCarPhoneRegistry {
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 }
 
+/**
+ * Which phones are connected to this head unit *right now*.
+ *
+ * [HiCarAutoReconnect] is driven by `ACTION_ACL_CONNECTED`, and that broadcast never arrives for a
+ * link that came up before the receiver started — which on a head unit is the normal case: the
+ * driver gets in, the phone connects for calls, and only then does the app start. On 2026-12-08 the
+ * log showed exactly that: `redial: watching for the phone's Bluetooth link`, then no event at all,
+ * and the session only began after a tap on the phone.
+ *
+ * The public way to ask is a profile proxy: `connectedDevices` on the hands-free and media profiles
+ * covers "the phone is in the car", and GATT covers a phone connected only over LE.
+ */
+internal object HiCarConnectedPhones {
+
+    fun addresses(context: Context, timeoutMillis: Long = 1_500L): Set<String> {
+        val app = context.applicationContext
+        val found = LinkedHashSet<String>()
+        found.addAll(profileAddresses(app, android.bluetooth.BluetoothProfile.HEADSET, timeoutMillis))
+        found.addAll(profileAddresses(app, android.bluetooth.BluetoothProfile.A2DP, timeoutMillis))
+        found.addAll(gattAddresses(app))
+        return found.map { it.uppercase() }.toSet()
+    }
+
+    /** The caller is the receiver, which has already asked for the nearby-devices permission. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun profileAddresses(context: Context, profile: Int, timeoutMillis: Long): List<String> {
+        val adapter = runCatching {
+            context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+        }.getOrNull() ?: return emptyList()
+        val connected = java.util.concurrent.CountDownLatch(1)
+        val proxy = java.util.concurrent.atomic.AtomicReference<android.bluetooth.BluetoothProfile?>(null)
+        val listener = object : android.bluetooth.BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profileId: Int, service: android.bluetooth.BluetoothProfile) {
+                proxy.set(service)
+                connected.countDown()
+            }
+
+            override fun onServiceDisconnected(profileId: Int) {
+                connected.countDown()
+            }
+        }
+        return try {
+            if (!runCatching { adapter.getProfileProxy(context, listener, profile) }.getOrDefault(false)) {
+                return emptyList()
+            }
+            if (!connected.await(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) return emptyList()
+            val service = proxy.get() ?: return emptyList()
+            runCatching { service.connectedDevices }.getOrNull().orEmpty().mapNotNull { device ->
+                runCatching { device.address }.getOrNull()
+            }
+        } catch (failure: InterruptedException) {
+            Thread.currentThread().interrupt()
+            emptyList()
+        } finally {
+            proxy.get()?.let { service -> runCatching { adapter.closeProfileProxy(profile, service) } }
+        }
+    }
+
+    /** Devices with a live LE link: a phone connected only over BLE never shows on the two profiles. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun gattAddresses(context: Context): List<String> = runCatching {
+        context.getSystemService(android.bluetooth.BluetoothManager::class.java)
+            ?.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT)
+            .orEmpty()
+            .mapNotNull { runCatching { it.address }.getOrNull() }
+    }.getOrElse { emptyList() }
+}
+
 /** Whether the driver wants this side to dial a known phone when it appears. */
 object HiCarReconnectSettings {
     private const val PREFERENCES = "hicar-reconnect"

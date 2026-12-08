@@ -3027,3 +3027,53 @@ com.byd.hicar         /system/app/HiCar/…                       ← 车厂那�
 所以顺序应该是：先验证"这条 91 字节能不能让手机切成 NCM"（能看见的现象是它重新枚举出
 `0xFF/0x02/0x16` 的接口），再解决"谁来给这个接口配地址"。第一步是纯协议、可以立刻试；第二步取决于
 这台车机愿不愿意把网口交给第三方。
+
+### 7.56 无线每次都要在手机上再点一次「连接」：回连少了一场事件
+
+用户实述：车机侧点连接之后，手机端还要再点一下"连接"才能连上；以前连过的手机按理不该再确认。
+
+**先看证据，不猜。** 2026-12-08 那份无线日志（`hicar-log-20261208-213453.txt`，Mate 80 Pro Max，
+6 分钟会话）里的顺序是：
+
+```
+redial: watching for the phone's Bluetooth link          ← 只在这里等，之后没有任何 redial 行
+HiCar advertisement started (11 bytes of 0xFDEE …)
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06) ← 手机自己拨进来的
+HiCar handshake: has_pin=false usb_connection=false version=15.2.0.255; this session is Bluetooth
+```
+
+也就是说车机这一侧**从头到尾没有发起过连接**：它打开了监听、挂了广播，然后等手机来找。而"手机自己
+来找"这件事在鸿蒙上是要人点一下的——除非车机主动拨它。
+
+`HiCarAutoReconnect` 本来就是为了补这一半而写的（OpenHC 的「自动连接手机」，注释里写着
+"what makes a session start with nobody touching the screen"），但它只挂在
+`ACTION_ACL_CONNECTED` 上——**手机在这之前就已经连上车机蓝牙了**（上车自动连车载免提），这条广播
+永远不会再来一次。日志里那句 `redial: watching for the phone's Bluetooth link` 之后再无下文，正是
+这个：在等一个已经发生过的事件。
+
+**改法**：不再只等事件，主动问系统"现在有哪台手机连着"。
+
+- 新增 `HiCarConnectedPhones`：通过 `BluetoothProfile.HEADSET` / `A2DP` 的 profile proxy 取
+  `connectedDevices`，再补一条 `BluetoothManager.getConnectedDevices(GATT)`（只连了 LE 的手机不出现
+  在前两个里）。取到地址后走与广播路径**同一套**判定（`HiCarReconnectTrigger` + 20 s 冷却），
+  只拨名单里的手机。
+- 回合开始时调用：`startAcceptLoops()` 里，广播/监听都起来之后调 `redial.dialKnownNow()`，在独立线程
+  里做（profile proxy 是异步的，不能占住启动线程）。
+- **有线也教车机认识这台手机**：手机在控制通道上会报自己的蓝牙地址（TLV 8），有线会话拿到密钥
+  （`onSessionKey`）时把这个地址记进 `HiCarPhoneRegistry`——这样一台只用过有线的手机，下次无线
+  也能被车机主动拨到，而不是等着人在手机上点。
+- 拨号失败重试一次（2 s）：手机 HiCar 服务刚醒时第一次常被拒，那和"不支持 HiCar"在日志里长得一样。
+
+**仍然要上车才能确定的**：车机主动拨过去时，手机会不会还要人点。鸿蒙对"受信任的车机"通常直接接，
+但这条只有真机能答。日志会给出答案：
+
+```
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — it was already connected when the receiver started, …
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dial the business one next
+```
+
+出现这两行而手机仍要人点 → 说明问题不在"谁先发起"，而在手机不把这条广播认成"已配对的车机"
+（广播地址是随机地址，手机要靠 IRK 才能解回身份地址；这需要 OpenHC 的「补全手机蓝牙配对」那一步，
+在手机蓝牙设置里手动配一次）。**没出现这两行** → 是 profile proxy 取不到（某些 ROM 只对系统应用
+开放），日志会留下 `no phone is connected on the hands-free, media or LE profile yet` 或
+`not dialled (…)` 的原文。

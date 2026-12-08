@@ -1,5 +1,31 @@
 # Unreleased — audio fixes on `fix/audio-drop-and-first-prompt`
 
+- **Re-plugging the cable did nothing until the app was killed.** The 2026-12-08 report: the cable
+  works, it is pulled out, it is plugged back in, and the receiver sits there. Three separate
+  dead-ends, none of which retried: `usedThisPlug` was a boolean that stayed true for the whole
+  session and only cleared five seconds *after* an unplug (a normal-speed re-plug is 1-3 s, so the
+  block was refused); nothing tried again after a refusal, because the device was already in
+  `tried` and the attach broadcast does not repeat; and an opened port was only released on
+  teardown while `pollPort` skips everything while a port exists, so one leftover port disabled
+  every later insertion. The rule now lives in `HiCarCableInsertion` (unit-tested): a different
+  `/dev/bus/usb` name is a new insertion and goes at once, the same name waits out the phone's
+  settle time on the carrier thread instead of giving up, the port remembers which device it
+  belongs to and is dropped when that device leaves the bus, and a detach clears the device from
+  `tried`, any pending permission wait and the previous path. See `docs/HICAR_WIRED.md` §七.
+
+- **The wireless start needed a second tap on the phone because this side never dialled.** In the
+  2026-12-08 log the receiver logged `redial: watching for the phone's Bluetooth link` and then
+  nothing: `ACTION_ACL_CONNECTED` never arrived, because the phone's link was already up before the
+  app started — the ordinary case on a head unit. The reverse dial (OpenHC's 「自动连接手机」, the
+  mechanism that starts a session with nobody touching the screen) was waiting for an event that had
+  already happened. `HiCarAutoReconnect.dialKnownNow()` now asks the system which phones are
+  connected (`BluetoothProfile.HEADSET`/`A2DP` proxies plus GATT) and dials the ones this car
+  already knows, through the same rules and 20 s cooldown as the broadcast path; a failed dial is
+  retried once, because a phone whose HiCar service is still waking up refuses the first one. A
+  cable session also remembers the phone now: the phone announces its own Bluetooth address on the
+  cable's control channel, and that is the address the wireless side has to dial. See
+  `docs/HICAR_MIGRATION.md` §7.56.
+
 - **A log line could silence the music for the rest of the drive.** The 2026-12-08 log ends the media
   lane with `audio: media playback stopped (IllegalFormatConversionException)` 180 s into a six-minute
   session, and every later heartbeat still said `audio=playing` because the datagrams kept arriving —
