@@ -570,6 +570,12 @@ aReplacementSessionDetachesTheOldClusterSurfaceUntilItsOwnMainFrame` 失败过 *
 
 ### 7.10 第八次实测：广播确认在空口，手机缺的是"BR 地址"
 
+> **这一条只作为当时的排查记录留着；它由此推出来的「无线不可能打通、必须改 ROM」已经被
+> 2026-12-08 的无线会话否定。** 那次确实连上了：手机发现 `0xFDEE`、拨进 RFCOMM、HiChain 通过、
+> Wi-Fi Direct 5200 MHz 起热点，6 分钟会话 4920 个 access unit 0 丢、22500 个音频包 0 丢。
+> 「广播用 RPA、手机解不回身份地址」这个**观察**仍然成立（所以手机不会自己弹框，要点一下），
+> 但它不阻止连接：补上车机主动回拨就是 §7.56 做的事。当前状态见 `README.md` 的「现状」。
+
 `hicar-log-20261114-142324.txt` 与手机端 nRF Connect 截图（14:22）是这一轮的两份证据。第一次拿到**第三方证明广播真的发了出去**：
 
 ```
