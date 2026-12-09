@@ -130,24 +130,15 @@ internal class HiCarAudioSink(
     @Volatile private var promptStartedAt = 0L
 
     /**
-     * True once the phone has shown it splits guidance into its own lane.
+     * The router's answer to "does this phone split guidance into its own lane", wired in by the
+     * session.
      *
-     * Set by the session from the router, which is the only place that sees the evidence (bus 8
-     * packets, split focus messages, the multi-bus policy). It matters here because it decides
-     * whether a prompt has to move the music lane: when guidance has a lane of its own, the music
-     * stays where it is and the navigation lane carries the prompt.
-     */
-    @Volatile var splitAudio: Boolean = false
-
-    /**
-     * The router's own answer to the same question, wired in by the session.
-     *
-     * [splitAudio] is only ever set from a focus message, and that is not the only evidence: a packet
-     * numbered on bus 0 or bus 8 proves the same thing, and it usually arrives first. Keeping a copy
-     * here meant the two could disagree, and on 2026-12-09 they did — the stream had already proven
-     * the split, this side still believed the phone mixed guidance into the music, and the first
+     * There used to be a copy here as well, written only from a focus message. That is not the only
+     * evidence — a packet numbered on bus 0 or bus 8 proves the same thing, and it usually arrives
+     * first — so the two could disagree, and on 2026-12-09 they did: the stream had already proven
+     * the split while this side still believed the phone mixed guidance into the music, and the first
      * prompt of a re-plugged session moved the music onto the navigation channel for a quarter of a
-     * second. Reading the router directly removes the copy, so there is nothing left to disagree.
+     * second. Asking the router removes the copy, so there is nothing left to disagree.
      */
     @Volatile var splitEvidence: () -> Boolean = { false }
 
@@ -238,9 +229,9 @@ internal class HiCarAudioSink(
         }
     }
 
-    /** True when guidance has a lane of its own: a focus message said so, the stream proved it, or a lane exists. */
+    /** True when guidance has a lane of its own: the router's evidence, or a navigation lane existing. */
     private fun navigationSplit(): Boolean =
-        splitAudio || splitEvidence() || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
+        splitEvidence() || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
 
     /** How long the current prompt has been talking, which is what the grace is measured against. */
     private fun promptAgeMillis(): Long =

@@ -52,19 +52,15 @@ internal class HiCarAudioReceiver(
      */
     val streamingNow: Boolean get() = !closed && streaming
 
-    /** True once the phone has shown it splits guidance into its own lane. */
-    val splitAudio: Boolean get() = media.router.splitting
-
     /**
      * A focus message from the phone, handed to the router that decides each lane's channel.
      *
      * The router's answer is what makes bus 0 arrive on the navigation lane instead of in the music,
-     * so its note goes to the session log; the sink is told as soon as splitting is established, so
-     * the music lane stops moving to the navigation channel for a prompt that has its own lane.
+     * so its note goes to the session log. Nothing is pushed to the sink: it reads the router through
+     * [HiCarAudioSink.splitEvidence], so there is one answer, not two that can disagree.
      */
     fun onPhoneAudioFocus(split: Boolean, request: Boolean, route: HiCarAudioRoute?, multiPolicy: Boolean) {
         media.router.onFocus(split, request, route, multiPolicy)?.let(onLog)
-        if (media.router.splitting) sink.splitAudio = true
     }
 
     /**

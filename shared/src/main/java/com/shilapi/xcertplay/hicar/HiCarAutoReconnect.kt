@@ -147,17 +147,19 @@ internal class HiCarAutoReconnect(
      * one signal that answers "the driver wants to connect now". It is also the case with no other
      * answer: on 2026-12-09 the phone advertised 41 times in 20 s and still put nothing on screen,
      * because what it shows is its own decision, not ours.
+     *
+     * Called from a BLE scan callback, so everything but the cheapest check happens off that thread:
+     * the registry and the switch are preference reads, and the dial blocks.
      */
     fun dialAdvertising(address: String) {
         if (closed || !running()) return
         val normalised = address.trim().uppercase()
-        val known = HiCarPhoneRegistry.known(appContext)
-        if (normalised !in known) {
-            onLog("redial: $normalised is advertising HiCar but this car has never finished a session with it")
-            return
-        }
-        if (!HiCarReconnectSettings.enabled(appContext)) return
         Thread({
+            val known = HiCarPhoneRegistry.known(appContext)
+            if (normalised !in known) {
+                onLog("redial: $normalised is advertising HiCar but this car has never finished a session with it")
+                return@Thread
+            }
             val adapter = adapter() ?: return@Thread
             val device = runCatching { adapter.getRemoteDevice(normalised) }.getOrNull() ?: return@Thread
             attempt(

@@ -101,12 +101,10 @@ class HiCarAudioChannelSwitchTest {
             HiCarAudioSettings(mediaStream = 3, navigationStream = 14),
         )
         val media = HiCarAudioMedia(onLog = { message -> messages += message })
-        // The receiver's two lines, repeated here so the test drives the same wiring: once the router
-        // says the phone splits, the sink is told, and a prompt no longer moves the music.
-        val push: (HiCarAudioFrame) -> Unit = { frame ->
-            if (media.router.splitting) sink.splitAudio = true
-            sink.offer(frame)
-        }
+        // The receiver's wiring, repeated here so the test drives the same path: the sink asks the
+        // router whether the phone splits, instead of keeping its own copy of the answer.
+        sink.splitEvidence = { media.router.splitting }
+        val push: (HiCarAudioFrame) -> Unit = { frame -> sink.offer(frame) }
         try {
             // Music (bus 8, tail 8) then a guidance prompt (bus 0, tail 4096), as in the 19:14 log.
             media.receive(rtpWithTail(8, sequence = 1)).forEach(push)
