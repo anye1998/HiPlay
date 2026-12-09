@@ -68,6 +68,27 @@ internal class HiCarChannelNegotiator(
     var authRefused: Int? = null
         private set
 
+    /**
+     * Why an accepted-looking answer to command 3 still cannot be used, in words.
+     *
+     * Kept apart from [authRefused] because the phone did **not** refuse: it said yes and named
+     * something this side cannot dial. Folding the two together would report a refusal that never
+     * happened, which is worse than saying nothing.
+     */
+    var authProblem: String? = null
+        private set
+
+    /**
+     * The encryption switch the phone sent in tag 6, or null when it has not answered yet.
+     *
+     * This side asks for plaintext ([opening] sends [PLAINTEXT]) and this build only reads
+     * plaintext, so a 1 here is the one answer that cannot be served. It is kept as a field rather
+     * than thrown at once so the caller can say *why* the channel is about to stop, instead of
+     * leaving "encrypted before authentication" as the only trace.
+     */
+    var peerFraming: Int? = null
+        private set
+
     /** Frames this class wants written after the current reply; flushed by the caller. */
     private val pending = ArrayList<ByteArray>(1)
     private var askedForAuth = false
@@ -179,13 +200,27 @@ internal class HiCarChannelNegotiator(
             reader.readBytes(length) ?: throw HiCarWireException("auth channel reply")
         }
         if (tag.contentEquals(authTag) && business == HiCarCodes.BUSINESS_KIND_CONTROL &&
-            protocol == PROTOCOL_RFCOMM && status == STATUS_ACCEPTED && port in MIN_RFCOMM_CHANNEL..MAX_RFCOMM_CHANNEL
+            protocol == PROTOCOL_RFCOMM && status == STATUS_ACCEPTED
         ) {
+            if (port !in MIN_RFCOMM_CHANNEL..MAX_RFCOMM_CHANNEL) {
+                // Accepted, but with a channel number this side cannot dial. GGBondLab/OpenHC
+                // reports this as a refusal; here it gets its own sentence, because the driver
+                // reading the log needs to know the phone said yes to a channel that is not a
+                // channel rather than that it said no.
+                authProblem = "it accepted, but named RFCOMM channel $port, outside " +
+                    "$MIN_RFCOMM_CHANNEL..$MAX_RFCOMM_CHANNEL"
+                return null
+            }
             authChannel = port
             authUuid = uuid
+            // The last answer wins: a repeat that finally names a usable channel should not leave
+            // an older complaint standing.
+            authProblem = null
+            authRefused = null
         } else if (tag.contentEquals(authTag) && status != STATUS_ACCEPTED) {
             // Refused: worth a line of its own, because the phone can be asked again next round.
             authRefused = status
+            authProblem = null
         }
         return null
     }
@@ -218,10 +253,12 @@ internal class HiCarChannelNegotiator(
                 val framing = field.value.singleOrNull()?.toInt()?.and(0xFF)
                     ?: throw HiCarWireException("framing")
                 // Only a request is a capability this side must be able to meet. An answer of 1 means
-                // the phone wants encrypted frames, which this build does not read; the next frame
-                // then fails with "encrypted before authentication" instead of being misparsed.
+                // the phone wants encrypted frames, which this build does not read; that is recorded
+                // in [peerFraming] so the caller can name the reason, and the next frame then fails
+                // with "encrypted before authentication" instead of being misparsed.
                 if (request && framing > MAX_FRAMING) throw HiCarWireException("framing")
                 seenMask = seenMask or SEEN_ENCRYPTION
+                if (!request) peerFraming = framing
                 if (request) HiCarTlv.encode(TAG_ENCRYPTION + 1, byteArrayOf(PLAINTEXT.toByte())) else null
             }
         }

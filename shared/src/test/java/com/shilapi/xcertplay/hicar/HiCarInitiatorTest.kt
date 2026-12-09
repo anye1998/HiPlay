@@ -140,6 +140,39 @@ class HiCarInitiatorTest {
         assertNull(HiCarRfcommChannel.uuidOf(ByteArray(17)))
     }
 
+    @Test
+    fun anAcceptedChannelNumberOutsideTheRangeIsRecordedAsUnusable() {
+        val negotiator = negotiator()
+        for (kind in listOf(2, 4, 6)) negotiator.respond(answers(kind))
+        negotiator.respond(channelReply(port = 31))
+        assertNull("a number this side cannot dial must not become the channel", negotiator.authChannel)
+        assertNull("the phone did not refuse, so nothing may be reported as a refusal", negotiator.authRefused)
+        assertTrue(
+            "the reason has to name the number the phone gave",
+            negotiator.authProblem?.contains("31") == true,
+        )
+    }
+
+    @Test
+    fun anEncryptedAnswerIsRecordedSoTheFailureCanBeNamed() {
+        val negotiator = negotiator()
+        negotiator.respond(answers(2))
+        negotiator.respond(answers(4))
+        negotiator.respond(HiCarFrame(0, 0, HiCarTlv.encode(6, byteArrayOf(1))))
+        // The switch itself is not an error: the next frame is what this build cannot read. Keeping
+        // the value lets the caller say why instead of leaving "encrypted before authentication"
+        // as the only trace.
+        assertEquals(1, negotiator.peerFraming)
+        assertTrue(negotiator.complete)
+    }
+
+    @Test
+    fun aPlaintextAnswerIsRecordedAsZeroNotAsUnanswered() {
+        val negotiator = negotiator()
+        for (kind in listOf(2, 4, 6)) negotiator.respond(answers(kind))
+        assertEquals(0, negotiator.peerFraming)
+    }
+
     /** The phone's answer to the three parameters: tags 2, 4 and 6. */
     private fun answers(kind: Int): HiCarFrame {
         val field = when (kind) {

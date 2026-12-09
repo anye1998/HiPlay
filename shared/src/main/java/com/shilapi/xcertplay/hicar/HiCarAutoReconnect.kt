@@ -66,6 +66,9 @@ internal class HiCarAutoReconnect(
     @Volatile private var closed = false
     private var registered = false
 
+    /** Serialises "ask the rule, then record the attempt"; see [attempt]. */
+    private val attemptLock = Any()
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
@@ -213,23 +216,27 @@ internal class HiCarAutoReconnect(
         known: Set<String>,
         quiet: Boolean,
     ) {
-        // Refused by the rule, not by a check here, so the reason is testable and there is one place
-        // that decides.
-        val verdict = HiCarReconnectTrigger.decide(
-            trigger = trigger,
-            address = address,
-            known = known,
-            running = running(),
-            enabled = HiCarReconnectSettings.enabled(appContext),
-            lastAttemptMillis = lastAttemptMillis,
-            nowMillis = SystemClock.elapsedRealtime(),
-            busy = busy(),
-        )
+        // Decide and record in one step. Two triggers can fire at the same moment — the startup
+        // dial and an advertisement heard during it — and a plain read-then-write let both pass the
+        // cooldown and open two channels to the same phone.
+        val verdict = synchronized(attemptLock) {
+            val decided = HiCarReconnectTrigger.decide(
+                trigger = trigger,
+                address = address,
+                known = known,
+                running = running(),
+                enabled = HiCarReconnectSettings.enabled(appContext),
+                lastAttemptMillis = lastAttemptMillis,
+                nowMillis = SystemClock.elapsedRealtime(),
+                busy = busy(),
+            )
+            if (decided.dial) lastAttemptMillis = SystemClock.elapsedRealtime()
+            decided
+        }
         if (!verdict.dial) {
             if (!quiet) onLog("redial: $address is not dialled (${verdict.reason})")
             return
         }
-        lastAttemptMillis = SystemClock.elapsedRealtime()
         onLog("redial: dialling $address on 0xFE35 — ${verdict.reason}")
         Thread({ dial(device, address) }, "hicar-redial").apply { isDaemon = true }.start()
     }
@@ -291,7 +298,17 @@ internal class HiCarAutoReconnect(
                         " (${failure.javaClass.simpleName}: ${failure.message})",
                 )
                 runCatching { socket?.close() }
-                if (attempt < DIAL_ATTEMPTS) Thread.sleep(DIAL_RETRY_MILLIS)
+                if (attempt < DIAL_ATTEMPTS) {
+                    try {
+                        Thread.sleep(DIAL_RETRY_MILLIS)
+                    } catch (interrupted: InterruptedException) {
+                        // Interrupted means this receiver is going away. Restore the flag and stop:
+                        // a second dial from a dying thread would only add a log line.
+                        Thread.currentThread().interrupt()
+                        onLog("redial: $address gave up before the retry (interrupted)")
+                        return
+                    }
+                }
                 continue
             } catch (failure: SecurityException) {
                 onLog("redial: needs the nearby-devices permission; grant Bluetooth to this app and press start again")
@@ -309,7 +326,10 @@ internal class HiCarAutoReconnect(
             val handed = socket?.let { onSocket(it) } == true
             if (!handed) {
                 runCatching { socket?.close() }
-                onLog("redial: $address answered after the round ended; closed it")
+                // Not "the round ended": the socket can also be refused because the phone dialled
+                // in first, and the caller has already logged which of the two happened. Naming a
+                // cause here would contradict that line half the time.
+                onLog("redial: $address answered, but its channel was not taken; closed it")
                 return
             }
             onLog(

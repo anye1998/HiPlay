@@ -111,22 +111,29 @@ internal object HiCarReconnectTrigger {
 /** Which phones this receiver may dial without asking. */
 object HiCarPhoneRegistry {
     private const val PREFERENCES = "hicar-phones"
+
+    /** Older builds kept a StringSet here; still read so an update does not forget the phones. */
     private const val KEY_ADDRESSES = "addresses"
+
+    /**
+     * Comma separated, oldest first — the newest phone is last.
+     *
+     * This exists because a `StringSet` has no order, and the eviction below drops the oldest. With
+     * the set there was no "oldest": `removeAt(0)` took an arbitrary phone, so the one just used
+     * could be the one forgotten. Four entries makes it rare and silent, which is the worst pair.
+     */
+    private const val KEY_ORDER = "addresses_in_order"
     private const val KEY_LATEST = "latest"
 
     /** At most this many; a car that has been paired with a fleet does not need more. */
     private const val MAX_PHONES = 4
 
-    fun known(context: Context): Set<String> {
-        val stored = preferences(context).getStringSet(KEY_ADDRESSES, emptySet()).orEmpty()
-        return stored.map { it.uppercase() }.toSet()
-    }
+    fun known(context: Context): Set<String> = ordered(context).map { it.uppercase() }.toSet()
 
     /**
      * The phone this car talked to most recently, or null.
      *
-     * A `StringSet` in preferences loses its order, so "most recent" is kept separately. It is the
-     * one address worth dialling blind: a driver who has just plugged a cable in is in the car with
+     * It is the one address worth dialling blind: a driver who has just got in is in the car with
      * that phone, and dialling it is what 2026-12-09 showed was missing while the phone waited for
      * a tap.
      */
@@ -142,21 +149,32 @@ object HiCarPhoneRegistry {
     fun remember(context: Context, address: String) {
         val normalised = address.trim().uppercase()
         if (normalised.count { it == ':' } != 5) return
-        val current = known(context).toMutableList()
-        if (normalised in current) {
-            // Move it to the end so the oldest one is the one dropped.
-            current.remove(normalised)
-        }
+        val current = ordered(context).toMutableList()
+        // Move it to the end so the phone dropped by the limit is the one not used for longest.
+        current.remove(normalised)
         current.add(normalised)
         while (current.size > MAX_PHONES) current.removeAt(0)
         preferences(context).edit()
-            .putStringSet(KEY_ADDRESSES, current.toSet())
+            .putString(KEY_ORDER, current.joinToString(","))
             .putString(KEY_LATEST, normalised)
             .apply()
     }
 
     fun forget(context: Context) {
-        preferences(context).edit().remove(KEY_ADDRESSES).remove(KEY_LATEST).apply()
+        preferences(context).edit()
+            .remove(KEY_ADDRESSES)
+            .remove(KEY_ORDER)
+            .remove(KEY_LATEST)
+            .apply()
+    }
+
+    /** Oldest first. Falls back to the unordered set a pre-[KEY_ORDER] build left behind. */
+    private fun ordered(context: Context): List<String> {
+        preferences(context).getString(KEY_ORDER, null)?.let { raw ->
+            return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        return preferences(context).getStringSet(KEY_ADDRESSES, emptySet()).orEmpty()
+            .filter { it.isNotBlank() }
     }
 
     private fun preferences(context: Context) =

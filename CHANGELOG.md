@@ -1,3 +1,59 @@
+# Unreleased — the 2026-12-10 review (1.0.6)
+
+On `fix/cable-replug-and-wireless-redial`, not in `main` yet. This is a read of the whole receive
+path after the reverse-dial work landed, looking for the same shape the last three bugs had: a place
+where nothing happening was read as something being false.
+
+- **Every round left a BLE scanner behind.** `startWireless` assigned `probe = HiCarAdvertisementProbe(…)`
+  without closing the previous one, and only the teardown path closed it. A round that restarted — the
+  normal thing after a phone goes away — added a second callback with its own "already reported" set,
+  so one advertising phone was dialled once per round that had ever started, and the radio never went
+  quiet. The field is now closed before it is replaced.
+
+- **The two sides could both think they were dialling.** `dial()` checks `busy()`/`channelOpen()`
+  after its connect, but the phone can dial in between that check and `adoptOutgoing`. The reverse
+  socket is now refused when a control channel is already being served, which is the case where the
+  driver is already looking at the phone's own channel.
+
+- **A refusal, an unusable answer and no answer were the same thing in the log.** Command 4 has three
+  outcomes, and only two were reported: accepted-with-a-channel, and refused. A phone that answered
+  `status = 0` with a channel outside 1–30 was silently dropped (GGBondLab/OpenHC reports that as a
+  refusal). It now gets its own sentence with the number in it, and — unlike a refusal — it does not
+  latch: a second answer naming a usable channel is still dialled.
+
+- **A phone that wants encrypted frames said so, and this side said nothing back.** The request
+  (`tag 5`) is sent as 0 and the answer (`tag 6`) was only ever recorded as a bit. When the phone
+  answers 1, this build cannot read the next frame, and the only trace was
+  `HiCar protocol stopped: encrypted before authentication` one frame later. The switch is now kept
+  as `peerFraming` and the log names it before the channel dies:
+  `the phone answered with encrypted frames (tag 6 = 1); this build only reads plaintext`.
+
+- **"Wrong band" was claimed for an access point that never said which band it used.** A null
+  frequency was folded into the rejection path, so the log read *settled on unknown MHz, not an
+  accepted 5 GHz channel* and the status said `hotspot band`. The cause was a pilot that did not
+  report, which is a different repair from channel selection. Null is now reported as its own
+  sentence and does not set `bandRefused`.
+
+- **Two triggers could pass the cooldown at once.** The startup dial and an advertisement heard
+  during it both read `lastAttemptMillis`, decided, and wrote it; a read-check-write with no lock let
+  both through and opened two channels to one phone. Decide-and-record is now one step.
+
+- **`createInsecureRfcommSocket(int)` can throw something that is not an IOException.** A vendor
+  build's `SecurityException` or a closed adapter's `IllegalStateException` escaped the `catch`,
+  leaking the socket and killing the thread that was about to serve it. Both dial paths now close
+  what they opened and report the class. The success line also stopped saying "accepted on the
+  phone" for a socket that merely connected.
+
+- **The retry sleep could end the dial thread without a word.** `Thread.sleep` throws
+  `InterruptedException`; nothing caught it, so an interrupted receiver silently stopped retrying.
+  It is now caught, the flag restored, and one line says so.
+
+- **"The oldest is the one dropped" was not true.** `HiCarPhoneRegistry` kept a `StringSet`, which has
+  no order, so the phone evicted at the limit was arbitrary — possibly the one just used. The order is
+  now stored as a list (newest last), with the old set still read so an update keeps its phones.
+
+435 unit tests (shared 392, common 43). Version 1.0.6 / 74.
+
 # Unreleased — the 2026-12-09 session's three findings
 
 On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.

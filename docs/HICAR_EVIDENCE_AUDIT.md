@@ -53,10 +53,11 @@
 
 ---
 
-## 4. 还剩两处"软"的（本次新发现，未上车验证）
+## 4. 剩下的"软"处（2026-12-10 复查后：一处已修，一处仍未改）
 
-这两处都不是 12-09 那个 bug 的同类复现，但符合"单一信号被当成持续事实 / 未知被当成否定"的形状。
-**没有改代码**：两处都会改变可听或可连的行为，而下一轮是实车验证，改动应当先有需求。
+两处都不是 12-09 那个 bug 的同类复现，但符合"单一信号被当成持续事实 / 未知被当成否定"的形状。
+4.2 在 2026-12-10 的复查里改掉了——它只是归因错，不改变任何连接行为；4.1 仍未改，因为它会改变
+可听行为，而下一轮是实车验证，这种改动应当先有需求。
 
 ### 4.1 导航播报标志没有上界（音频）
 
@@ -69,19 +70,21 @@
 - 为什么没改：加一个上界（例如 180 s）能把"无限"变成"有界"，但会让超长播报被硬切回音乐声道，
   属于用一次误判换另一次；该给多少、要不要给，应当在车上听过一次再定。
 
-### 4.2 LocalOnlyHotspot 的"频段未知"被当成"频段不合格"（无线后备）
+### 4.2 LocalOnlyHotspot 的"频段未知"被当成"频段不合格"（无线后备）——**2026-12-10 已修**
 
 - 位置：`LocalOnlyHotspotManager.kt:91`（能读到实时频段时判 5 GHz，读不到时退回
   `configuration.bandLabel`）、`:126`（`frequencyMHz = liveRadio?.frequencyMHz`，读不到就是 null）、
-  `HiCarAccessPoints.kt:55-62`（null 频段与错误频段同一条拒绝路径）、
-  `HiCarController.kt:1212`（`accepted = { frequency -> frequency != null && … }`）。
+  `HiCarAccessPoints.kt`（原来 null 频段与错误频段同一条拒绝路径）、
+  `HiCarController.kt`（原来 `accepted = { frequency -> frequency != null && … }`）。
 - 机制：读不到实时频段 → `frequencyMHz = null` → 控制器拒绝 → 日志 `settled on unknown MHz, not an
   accepted 5 GHz channel`、状态 `hotspot band`。
 - 后果：在"实时频段读不到"的 ROM 上（注释里点名 Android 11/12 的 BYD 车机），LocalOnlyHotspot 这条
   后备**永远不可用**；而且失败原因被归到"频段不对"，实际是"频段读不出"。归因错了，下一步就会
   照着错的线索去改。
-- 为什么没改：要不要接受"未验证的 5 GHz"是个产品决定（手机能不能加入是唯一验证），而把措辞改准
-  需要动 `HiCarAccessPoints.Outcome` 的结构。前者风险高，后者只是可读性——两件都留给需求确认。
+- **改法**：`accepted` 的入参改成 `Int`（不是 `Int?`），`open()` 先判 null 并单独记一行
+  `started but did not report the frequency it settled on, so its band cannot be checked`；null
+  **不**置 `bandRefused`，所以界面上不会再出现"频段不对"。行为上与原来一样会关掉这个后端去找下一个，
+  区别只在归因——这正是原本"只是可读性"的那部分，产品决定（要不要接受未验证的 5 GHz）仍未做。
 
 ### 4.3 代码已经改对，注释还在教旧结论（已修）
 

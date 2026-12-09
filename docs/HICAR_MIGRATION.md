@@ -3199,3 +3199,42 @@ HiCar channel closed: IOException
 若第 3 行变成 `the phone refused to open an auth channel (status N)`，说明手机只接受自己发起的会话，
 那就回到 OpenHC 的另一条路：手机侧手动配对一次；若 Socket 在 1、2 之后仍立刻关闭，则看手机是否要求
 加密通道（`HiCar protocol stopped: encrypted before authentication` 就是这一条）。
+
+### 7.59 上车前把整条接收链路重读一遍（1.0.6 / 74）
+
+12-10 的复查修的是反向拨号，但只修了那一条。这一轮从"什么都没有"这一侧重新读了一遍全部接收路径，
+方法是前面 7.58 定的那四条，外加一条新的：**凡是"没发生"被写成"是假的"都算缺陷**。
+查出九处，全部是"在车里会安静失败"的类型，没有一处影响已经在跑的主链路。
+
+| # | 位置 | 原来会发生什么 | 现在 |
+| --- | --- | --- | --- |
+| 1 | `HiCarController.startWireless` | 每轮 `probe = HiCarAdvertisementProbe(…)` 直接覆盖，旧扫描器只在 teardown 关。重启一轮就多一个 ScanCallback，各有自己的"已上报"集合——同一台广播中的手机每轮被拨一次，收音机永不空闲 | 覆盖前先 `probe?.close()` |
+| 2 | `HiCarController.adoptOutgoing` | `dial()` 检查完 `busy`/`channelOpen` 到交接之间，手机可以拨进来；两条控制通道同时被服务 | 已有控制通道时拒绝反向 socket（并记一行） |
+| 3 | `HiCarNegotiator.readAuthChannel` | 命令 4 回 `status=0` 但通道号不在 1–30 时**完全静默**（OpenHC 记为拒绝） | 单独一行，带通道号；且**不锁死**，第二次回可用的仍会拨 |
+| 4 | `HiCarNegotiator.parameter` | 手机在 tag 6 回 1（要求加密）时只置一个位，唯一痕迹是下一帧的 `encrypted before authentication` | 记 `peerFraming`，并在此之前说清"手机要加密帧，本 build 只读明文" |
+| 5 | `HiCarAccessPoints.open` | 频段 `null` 与"频段错"同一条路径 → 日志说"不是可接受的 5 GHz 信道"、界面说 `hotspot band`；实际是"这个后端没报频段" | `null` 单独一行，且不置 `bandRefused` |
+| 6 | `HiCarAutoReconnect.attempt` | 启动拨号与同期的广播触发各自读 `lastAttemptMillis` 再写，无锁 → 两个都能过冷却，对同一台手机开两条通道 | 判定与记录合并进一个同步块 |
+| 7 | `HiCarRfcommChannel.dial` | `connect()` 只捕 `IOException`；厂家的 `SecurityException` / 适配器已关的 `IllegalStateException` 直接逃出，socket 泄漏、线程死掉 | 两条路都捕 `RuntimeException`、关掉 socket、记类名；成功口号从"手机接受了"改成"按通道号连上了" |
+| 8 | `HiCarAutoReconnect.dial` | 重试前的 `Thread.sleep` 抛 `InterruptedException` 无人接，拨号线程静默结束 | 捕获、恢复中断位、记一行 |
+| 9 | `HiCarPhoneRegistry` | 用 `StringSet` 存"已知手机"，而 `StringSet` 无序；淘汰时说"丢最老的"，实际丢任意一台——可能刚用过的那台 | 改存有序列表（最新的在末尾），旧 `StringSet` 仍读，升级不丢手机 |
+
+另外两处措辞：`dial()` 交接失败原来写 `answered after the round ended`，而失败也可能是"手机先拨进来了"，
+现在只陈述"通道没被采用"；`sniff()` 新建扫描器前先关掉上一次跑完的实例。
+
+#### 这一轮**没有**改的两处，以及为什么
+
+- **导航播报标志没有上界**（`docs/HICAR_EVIDENCE_AUDIT.md` 4.1）。丢一帧 `HICAR_STOP`，音乐 lane 会
+  一直留在导航声道。加超时会把"无限"变成"有界"，但也会硬切超长播报——用一次误判换另一次，
+  该给多少得上车听过再定。它不是连接阻塞项。
+- **要不要接受"未验证的 5 GHz"**仍需产品决定：手机能不能加入是唯一验证，代码给不出答案。
+
+#### 下一轮日志新增的四行（只在这几种情况下出现）
+
+1. `redial: the phone answered with encrypted frames (tag 6 = 1); this build only reads plaintext…`
+   —— 那就说明必须实现 nearby 帧加密，否则反向拨号这条路永远走不通（OpenHC 是发起方 + 加密开）。
+2. `redial: the phone answered the auth-channel request but it cannot be used (it accepted, but named RFCOMM channel N, outside 1..30)`
+   —— 手机答应了却给了一个不可用的号，比"拒绝"更奇怪，值得单独看。
+3. `redial: the phone dialled in while this side was dialling it; closed the reverse channel`
+   —— 两条路同时成功，以手机的为准，这是预期行为。
+4. `HiCar access point: local-only hotspot did not report a frequency; closed it`
+   —— 这台 ROM 读不到实时频段，无线后备在它上面不可能成功；要看的是 Wi-Fi Direct 那一行。

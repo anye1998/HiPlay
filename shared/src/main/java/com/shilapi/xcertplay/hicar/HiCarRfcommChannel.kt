@@ -51,12 +51,24 @@ internal object HiCarRfcommChannel {
         if (direct != null) {
             try {
                 direct.connect()
-                onLog("redial: auth channel $channel accepted on the phone")
+                // "Connected", not "accepted": the socket came up, which says the phone has a
+                // listener at that number — not that it will serve HiChain on it. The next log line
+                // is what settles that.
+                onLog("redial: auth channel $channel connected by number")
                 return direct
             } catch (failure: IOException) {
                 onLog(
                     "redial: auth channel $channel did not answer by number " +
                         "(${failure.javaClass.simpleName}); trying its service record",
+                )
+                runCatching { direct.close() }
+            } catch (failure: RuntimeException) {
+                // A vendor build can throw SecurityException or an IllegalStateException from a
+                // closed adapter. Leaving it uncaught would leak this socket and kill the thread
+                // that was about to serve it.
+                onLog(
+                    "redial: auth channel $channel could not be dialled by number " +
+                        "(${failure.javaClass.simpleName}: ${failure.message}); trying its service record",
                 )
                 runCatching { direct.close() }
             }
@@ -67,8 +79,11 @@ internal object HiCarRfcommChannel {
         } catch (failure: IOException) {
             runCatching { secureless.close() }
             throw failure
+        } catch (failure: RuntimeException) {
+            runCatching { secureless.close() }
+            throw java.io.IOException("${failure.javaClass.simpleName}: ${failure.message}", failure)
         }
-        onLog("redial: auth channel accepted by service record ${service.toString().take(8)}")
+        onLog("redial: auth channel connected by service record ${service.toString().take(8)}")
         return secureless
     }
 

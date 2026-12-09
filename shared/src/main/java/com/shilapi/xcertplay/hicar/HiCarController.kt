@@ -932,6 +932,13 @@ class HiCarController(
      */
     internal fun adoptOutgoing(socket: android.bluetooth.BluetoothSocket): Boolean {
         if (!running.get()) return false
+        // The phone may have dialled in during the seconds this dial took. Its channel is the one
+        // the driver is looking at, and a second control channel on the same round would put two
+        // negotiators on one phone — so the reverse dial yields. The caller closes the socket.
+        if (controlChannels.get() > 0) {
+            onLog("redial: the phone dialled in while this side was dialling it; closed the reverse channel")
+            return false
+        }
         val round = generation
         sockets.add(socket)
         connections.incrementAndGet()
@@ -1179,6 +1186,12 @@ class HiCarController(
         // "never transmitted", which look identical from the phone's silence. The same scan is the
         // best evidence the driver wants to connect: a phone only advertises 0xFDEE while its HiCar
         // app is looking for a car, so a known one is dialled the moment it is heard.
+        //
+        // The previous scan is closed first. Overwriting the field left its callback registered on
+        // the radio for the life of the process: every round added another scanner, each with its
+        // own "already reported" set, so one advertising phone was dialled once per round that had
+        // ever started — and the radio never went idle.
+        probe?.close()
         probe = HiCarAdvertisementProbe(
             appContext,
             onAdvertiser = { address -> redial?.dialAdvertising(address) },
@@ -1209,7 +1222,7 @@ class HiCarController(
                 },
             ),
             timeoutMillis = config.networkTimeoutMillis,
-            accepted = { frequency -> frequency != null && HiCarNetworkOffer.frequencyMask(frequency) != 0 },
+            accepted = { frequency -> HiCarNetworkOffer.frequencyMask(frequency) != 0 },
             log = onLog,
         )
         val choice = outcome.choice
@@ -2220,6 +2233,7 @@ class HiCarController(
         // dials it once. Both flags exist so a repeated answer neither dials twice nor fills the log.
         var authDialed = false
         var authRefusalLogged = false
+        var framingReported = false
         val decoder = HiCarFrameDecoder()
         try {
             val buffer = ByteArray(4096)
@@ -2345,9 +2359,26 @@ class HiCarController(
                     if (initiator && !authDialed && authFrames.isNotEmpty()) {
                         onLog("redial: asked the phone to open a channel for authentication")
                     }
+                    if (initiator && !framingReported) {
+                        // The one answer this build cannot serve. Naming it here turns a channel
+                        // that dies at its next frame into a stated cause, which is the difference
+                        // between "read the log" and "guess what the silence meant".
+                        val framing = negotiator.peerFraming
+                        if (framing != null) {
+                            framingReported = true
+                            if (framing != 0) {
+                                onLog(
+                                    "redial: the phone answered with encrypted frames (tag 6 = $framing); " +
+                                        "this build only reads plaintext, so this channel cannot be " +
+                                        "authenticated — it will stop at its next frame",
+                                )
+                            }
+                        }
+                    }
                     if (initiator && !authDialed) {
                         val named = negotiator.authChannel
                         val refused = negotiator.authRefused
+                        val problem = negotiator.authProblem
                         if (named != null) {
                             authDialed = true
                             // Read once, here: the dial runs on another thread and must use the
@@ -2367,10 +2398,20 @@ class HiCarController(
                             }
                         } else if (refused != null && !authRefusalLogged) {
                             authRefusalLogged = true
-                            authDialed = true
+                            // Deliberately not authDialed: a refusal is not final. A phone that
+                            // answers command 4 twice may name a usable channel the second time,
+                            // and latching here would throw that answer away.
                             onLog(
                                 "redial: the phone refused to open an auth channel (status $refused); " +
                                     "the phone has to dial in for this session",
+                            )
+                        } else if (problem != null && !authRefusalLogged) {
+                            authRefusalLogged = true
+                            // No prediction here: unlike a refusal, this answer can be followed by
+                            // a usable one, so "the phone has to dial in" would be a guess.
+                            onLog(
+                                "redial: the phone answered the auth-channel request but it cannot " +
+                                    "be used ($problem)",
                             )
                         }
                     }
