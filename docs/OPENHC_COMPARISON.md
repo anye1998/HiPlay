@@ -137,7 +137,7 @@ OpenHC 多出来的三件事：
 | 2 | 热点改到认证成功后再开 | 日志里 `access point ready` 出现在 `Authenticated` 之后 |
 | 3 | 有线：`CarInfoSender` 逐字节对照 + `Ntb16` + `VpnTunnel` | 手机切 NCM 后，车机不加载任何驱动也能 ping 通 192.168.66.x |
 | 4 | 音频：SSRC 用途号 → 分路播放器 → 焦点 | 导航播报走导航声道，音乐不中断 |
-| 5 | 主动回连（`ACL_CONNECTED` → SDP 拨手机） | 手机蓝牙连上车机后，车机日志出现主动拨号 |
+| 5 | 主动回连（`ACL_CONNECTED` → SDP 拨手机 → **发起方握手 → 命令 3 要认证子通道 → 按通道号连过去**） | 拨号之后必须看到 `asked the phone to open a channel` 与 `opened auth channel N`；只有"拨号"一行不算通过（见 7.58） |
 
 前两步解决"每次都要折腾广播"，第三步解决有线，第四步解决声音分路——都不需要推翻现有实现。
 
@@ -156,7 +156,7 @@ OpenHC 多出来的三件事：
 | **音频分路播放器 + 声道可选 + 试听** | 按用途分三路 `AudioTrack`，各自焦点；设置里能分别指定导航/音乐声道并试听 | 单 `AudioTrack`，只按 route 换 streamType；导航与音乐共焦点 | 中-高：导航播报时音乐该压低而不是抢焦点 | 中：要改 `HiCarAudioSink` 的播放器结构 | **已实现**：每用途一条 lane（队列/解码器/音轨），导航出声时媒体本地压低到 0.32；声道可选 + 试听 |
 | **二维码首次配对** | `hicar://car/connect?…&mac=&pin=&ability=`，手机扫码直接连 | 依赖 0xFDEE 广播被手机识别 | 高：绕开广播的地址/白名单不确定性 | 中：要能显示二维码、屏要能拍；码含 6 位需配对后轮换 | **已实现**：`HiCarPairingCode` + zxing 渲染，连接页实时按地址/机型/连接码生成 |
 | **热点懒开** | `StartWifiNetwork` 在 `Authenticated` 之后 | `prepareNetwork()` 先开热点再广播 | 中：没手机时空转、少断自身 WiFi | 中：协商要排队等热点就绪 | **已实现**：HiChain 完成后才开热点，Wi-Fi 协商帧到达时 `awaitNetwork` 等待 |
-| **主动回连 + 自动连接手机** | `ACTION_ACL_CONNECTED` → 按 SDP 拨手机的蓝牙控制服务；开机自启可选 | 被动等手机自己回来 | 高：解决"认证成功然后没有然后" | 高：后台拉起、悬浮窗权限、BYD 后台限制 | **已实现**：`ACL_CONNECTED` → 拨手机 0xFE35，只拨连过一次的手机，20 s 冷却 |
+| **主动回连 + 自动连接手机** | `ACTION_ACL_CONNECTED` → 按 SDP 拨手机的蓝牙控制服务；拨通后车机当**发起方**（`NearbySession(initiator = true)`：先发 connectId，再发版本/摘要/加密请求），握手完成再用消息层命令 3 请手机新开一条 RFCOMM 认证子通道（`requestAuthChannel`），按通道号连过去跑 HiChain；开机自启可选 | 被动等手机自己回来 | 高：解决"认证成功然后没有然后" | 高：后台拉起、悬浮窗权限、BYD 后台限制 | **分两步落地**：拨号（0.2.x，`ACL_CONNECTED` → 0xFE35，只拨完成过会话的手机，20 s 冷却）；**发起方会话 + 命令 3/4**（1.0.4，`HiCarChannelNegotiator`、`HiCarRfcommChannel`，见 `docs/HICAR_MIGRATION.md` 7.58）；**未实车** |
 | **有线用户态 CDC-NCM** | NTB16 组帧 + 自答 ARP + `VpnService` TUN，不依赖内核 `rndis_host` | 等内核 `rndis_host`，本车缺失 | 高：有线的唯一可行路径 | 高：工作量最大，需逐字节对照 | **已实现，未实车验证**：见 `docs/HICAR_WIRED.md` |
 | **插线不弹 USB 授权框** | 无障碍服务自动确认（README「可选」） | 已随 CarPlay 一起删除 | 中：有线体验 | 中：要用户开无障碍权限，车机 UI 上要解释清楚 | **已实现（可选）**：`HiCarUsbAccessibilityService`，只在同时含 USB 字样与确认按钮的窗口上点一下 |
 | **无线结束恢复车机 WiFi** | README 明确给出开关 | 无（开热点会断车机 WiFi，结束后靠用户手动开） | 中：很实用的小功能 | 低：`WifiManager` 一个开关 | **已实现**：停止时尝试 `setWifiEnabled(true)`，Android 10+ 被拒时日志提示并提供「打开 WiFi 设置」 |
@@ -184,7 +184,7 @@ OpenHC 多出来的三件事：
 | 音频分路 | `HiCarAudioSink`（lane）、`HiCarAudioSettings`、`HiCarPreviewTone` | 单测 6 项（用途映射/声道范围/试听音）；**未实车听** |
 | 扫码配对 | `HiCarPairingCode`、`HiCarQrCode` | 单测 8 项（字段顺序、6+2 拆分、占位地址拒绝、注入过滤）；模拟器确认二维码渲染 |
 | 热点懒开 | `HiCarController.requestNetwork/awaitNetwork` | 编译 + 单测不覆盖时序；**未实车** |
-| 主动回连 | `HiCarReconnect`、`HiCarAutoReconnect` | 单测 6 项（决策表/冷却）；**未实车** |
+| 主动回连 | `HiCarReconnect`、`HiCarAutoReconnect`（拨号）；`HiCarChannelNegotiator`、`HiCarRfcommChannel`（1.0.4 发起方会话与认证子通道） | 决定表/冷却 6 项 + 发起方 9 项；2026-12-10 实车证明"拨号"能连上，但当时这一侧只会应答，被手机立刻关闭（7.58）；**整条仍未通过** |
 | 有线 NCM | 见 `docs/HICAR_WIRED.md` | 单测 19 项；**整条未实车** |
 | USB 授权 | `HiCarUsbAccessibilityService` | 单测 6 项（对话框识别）；**未实车** |
 | 恢复 WiFi | `HiCarWifiRestore` | 仅编译；Android 10 上预期被系统拒绝，日志与提示是主要产出 |
