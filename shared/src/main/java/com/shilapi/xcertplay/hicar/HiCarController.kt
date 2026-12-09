@@ -2074,6 +2074,13 @@ class HiCarController(
             )
         } catch (failure: IOException) {
             onLog("HiCar channel closed: ${failure.javaClass.simpleName}")
+        } catch (failure: RuntimeException) {
+            // A runtime failure here would escape into the executor, which swallows it: the channel
+            // stops and nothing says why. One line separates "the phone hung up" from "our code threw".
+            onLog(
+                "HiCar channel stopped by an internal error " +
+                    "(${failure.javaClass.simpleName}: ${failure.message}); the receiver keeps listening",
+            )
         } finally {
             closeQuietly(socket)
             sockets.remove(socket)
@@ -2090,7 +2097,9 @@ class HiCarController(
      * be read this side falls back to its own, which is still non-empty — the phone only echoes it.
      */
     private fun businessTag(device: android.bluetooth.BluetoothDevice?): ByteArray =
-        (runCatching { device?.name }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: config.deviceName)
+        (runCatching { device?.name }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: config.deviceName.takeIf { it.isNotBlank() }
+            ?: "HiCar receiver")
             .toByteArray(Charsets.UTF_8)
 
     /**
@@ -2117,6 +2126,13 @@ class HiCarController(
         val socket = try {
             HiCarRfcommChannel.dial(device, channel, uuid, onLog)
         } catch (failure: IOException) {
+            onLog(
+                "redial: auth channel $channel could not be opened " +
+                    "(${failure.javaClass.simpleName}: ${failure.message})",
+            )
+            return
+        } catch (failure: RuntimeException) {
+            // A SecurityException from the socket call, or a vendor one: still one line, not silence.
             onLog(
                 "redial: auth channel $channel could not be opened " +
                     "(${failure.javaClass.simpleName}: ${failure.message})",
@@ -2334,7 +2350,10 @@ class HiCarController(
                         val refused = negotiator.authRefused
                         if (named != null) {
                             authDialed = true
-                            val uuid = negotiator.authUuid?.let { HiCarRfcommChannel.uuidOf(it) }
+                            // Read once, here: the dial runs on another thread and must use the
+                            // answer this frame carried, not whatever the next frame overwrites.
+                            val recorded = negotiator.authUuid
+                            val uuid = recorded?.let { HiCarRfcommChannel.uuidOf(it) }
                             onLog(
                                 "redial: the phone opened auth channel $named" +
                                     (uuid?.let { "; its service record is $it" } ?: ""),
@@ -2342,7 +2361,7 @@ class HiCarController(
                             // Off this thread: connecting takes seconds and this thread still owes
                             // the phone its keepalives.
                             runCatching {
-                                accept.execute { dialAuthChannel(device, named, negotiator.authUuid, round) }
+                                accept.execute { dialAuthChannel(device, named, recorded, round) }
                             }.onFailure {
                                 onLog("redial: could not queue the auth dial (${it.javaClass.simpleName})")
                             }

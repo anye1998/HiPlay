@@ -173,7 +173,9 @@ internal class HiCarChannelNegotiator(
         val protocol = reader.readVarint() ?: throw HiCarWireException("auth channel reply")
         val uuidLength = if (reader.remaining > 0) reader.readVarint() else null
         val uuid = uuidLength?.let { length ->
-            if (length !in 1..64) throw HiCarWireException("auth channel reply")
+            // Zero is legal and means "no UUID": the phone still registered the channel under the
+            // business service, which is what the dial falls back to.
+            if (length > 64) throw HiCarWireException("auth channel reply")
             reader.readBytes(length) ?: throw HiCarWireException("auth channel reply")
         }
         if (tag.contentEquals(authTag) && business == HiCarCodes.BUSINESS_KIND_CONTROL &&

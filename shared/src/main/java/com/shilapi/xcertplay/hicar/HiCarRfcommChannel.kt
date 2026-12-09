@@ -43,8 +43,10 @@ internal object HiCarRfcommChannel {
         if (channel !in 1..30) throw IOException("phone named RFCOMM channel $channel, outside 1..30")
         val service = uuid?.let(::uuidOf) ?: HiCarCodes.SERVICE_BUSINESS
         // A running inquiry slows every connect attempt down; it is also what a head unit does all
-        // day, so this is not cosmetic. Failure to cancel is not a reason to stop.
-        runCatching { device.javaClass.getMethod("cancelDiscovery").invoke(device) }
+        // day, so this is not cosmetic. `cancelDiscovery` lives on the adapter, not on the device —
+        // asking the device throws NoSuchMethodException, which is how the first version of this
+        // line managed to do nothing at all. Failure to cancel is not a reason to stop.
+        runCatching { android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery() }
         val direct = byChannel(device, channel)
         if (direct != null) {
             try {

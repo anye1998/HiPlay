@@ -116,6 +116,23 @@ class HiCarInitiatorTest {
     }
 
     @Test
+    fun anAnswerWithoutAServiceRecordStillNamesTheChannel() {
+        val negotiator = negotiator()
+        for (kind in listOf(2, 4, 6)) negotiator.respond(answers(kind))
+        negotiator.respond(channelReply(port = 7, uuid = ByteArray(0)))
+        assertEquals(7, negotiator.authChannel)
+        assertEquals(0, negotiator.authUuid?.size)
+    }
+
+    @Test
+    fun aCommandFourIsIgnoredWhenThisCarDidNotDial() {
+        val passive = HiCarChannelNegotiator(summary = summary, businessChannel = { 9 })
+        passive.respond(channelReply(port = 7))
+        assertNull(passive.authChannel)
+        assertNull(passive.authRefused)
+    }
+
+    @Test
     fun aSixteenByteAnswerIsAServiceRecordAndNothingElseIs() {
         val uuid = ByteArray(16) { it.toByte() }
         assertNotNull(HiCarRfcommChannel.uuidOf(uuid))
