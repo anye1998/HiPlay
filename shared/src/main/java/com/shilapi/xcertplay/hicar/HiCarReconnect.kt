@@ -172,8 +172,12 @@ object HiCarPhoneRegistry {
  * log showed exactly that: `redial: watching for the phone's Bluetooth link`, then no event at all,
  * and the session only began after a tap on the phone.
  *
- * The public way to ask is a profile proxy: `connectedDevices` on the hands-free and media profiles
- * covers "the phone is in the car", and GATT covers a phone connected only over LE.
+ * The public way to ask is a profile proxy — `connectedDevices` on the hands-free and media profiles,
+ * plus GATT for a phone connected only over LE — but what it answers is narrower than "the phone is
+ * in the car". A phone that is merely switched on and bonded, with no call and no music playing,
+ * appears on none of the three; on 2026-12-09 all three attempts came back empty while the phone
+ * dialled in seconds later. So an empty answer here means "no such profile is up", never "no phone
+ * is here", and the callers must have a second source ([HiCarPhoneRegistry.latest]).
  */
 internal object HiCarConnectedPhones {
 
