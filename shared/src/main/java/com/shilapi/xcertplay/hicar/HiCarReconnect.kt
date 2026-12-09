@@ -53,9 +53,10 @@ internal object HiCarReconnectTrigger {
         /**
          * The phone is advertising the HiCar service itself.
          *
-         * A phone only does that while its HiCar app is looking for a car, so it is the strongest
-         * evidence there is — and the one moment a reverse dial answers a question the driver is
-         * actively asking.
+         * It means the phone's HiCar service is up, which is the moment a reverse dial has the best
+         * chance — and on 2026-12-09 it was the only evidence there was. It is **not** proof the
+         * phone is waiting for a car: on 2026-12-10 the connected phone kept advertising inside the
+         * same self-scan window. The dial this allows is still checked against `busy`.
          */
         ADVERTISING,
     }
@@ -103,7 +104,7 @@ internal object HiCarReconnectTrigger {
     private fun why(trigger: Trigger): String = when (trigger) {
         Trigger.LINK_UP -> "the phone's Bluetooth link is up and this car knows it"
         Trigger.STARTUP -> "this car has finished a session with it before"
-        Trigger.ADVERTISING -> "it is advertising HiCar, so it is looking for a car right now"
+        Trigger.ADVERTISING -> "its HiCar service is up and advertising"
         Trigger.LINK_GONE -> "the phone's Bluetooth link went away"
     }
 }

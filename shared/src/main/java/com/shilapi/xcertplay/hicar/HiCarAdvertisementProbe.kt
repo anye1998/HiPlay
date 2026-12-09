@@ -34,11 +34,15 @@ class HiCarAdvertisementProbe(
     /**
      * Called once for each address heard advertising the HiCar service, with that address.
      *
-     * A phone only advertises `0xFDEE` while its HiCar app is looking for a car, so hearing it is the
-     * clearest sign that somebody wants to connect right now — and on 2026-12-09 it was the only sign
-     * there was: the phone advertised 41 times in 20 s and its screen stayed empty. The receiver
-     * dials that phone instead of waiting for a tap. Once per address, because a scanner sees the
-     * same device dozens of times a second and a dial is not free.
+     * A phone advertises `0xFDEE` while its HiCar service is up, and on 2026-12-09 that was the only
+     * sign there was: the phone advertised 41 times in 20 s and its screen stayed empty. The
+     * receiver dials that phone instead of waiting for a tap. Once per address, because a scanner
+     * sees the same device dozens of times a second and a dial is not free.
+     *
+     * "Service up", not "looking for a car": the 2026-12-10 log has the phone this car was
+     * **connected to** still advertising inside the same 20 s self-scan window (13 sightings, name
+     * `anye的Mate 80 Pro Max`), so the advertisement does not separate waiting from connected. That
+     * is why a dial it triggers is still checked against `busy` before it is made.
      *
      * Deliberately **not** the last parameter: [onLog] keeps that place so an existing
      * `HiCarAdvertisementProbe(context) { ... }` cannot silently start passing a log lambda here.
@@ -155,8 +159,10 @@ class HiCarAdvertisementProbe(
         val wanted = expected
         val isOurs = wanted != null && data.contentEquals(wanted)
         if (isOurs) matching.incrementAndGet()
-        // Somebody else's HiCar advertisement is a phone looking for a car. Reported once per
-        // address, and never for our own payload — which this radio usually cannot hear anyway.
+        // Somebody else's HiCar advertisement is a phone whose HiCar service is up. Reported once
+        // per address, and never for our own payload — which this radio usually cannot hear anyway.
+        // Whether that phone is waiting for a car or already connected is not something the
+        // advertisement says; the dial it triggers is gated on `busy` for that reason.
         if (!isOurs && onAdvertiser != null && reported.add(address)) {
             onAdvertiser.invoke(address)
         }

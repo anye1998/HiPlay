@@ -1184,8 +1184,9 @@ class HiCarController(
         }
         // Listen to ourselves once: it is the only way to tell "on the air but ignored" from
         // "never transmitted", which look identical from the phone's silence. The same scan is the
-        // best evidence the driver wants to connect: a phone only advertises 0xFDEE while its HiCar
-        // app is looking for a car, so a known one is dialled the moment it is heard.
+        // best evidence the driver wants to connect: a phone's HiCar service advertises 0xFDEE
+        // whether it is waiting or already connected (2026-12-10 showed both in one window), so a
+        // known one is dialled the moment it is heard and `busy` decides whether that dial is made.
         //
         // The previous scan is closed first. Overwriting the field left its callback registered on
         // the radio for the life of the process: every round added another scanner, each with its

@@ -54,6 +54,15 @@ where nothing happening was read as something being false.
 
 435 unit tests (shared 392, common 43). Version 1.0.6 / 74.
 
+**Verified on the car** (2026-12-10 04:02, `hicar-log-20261210-040631.txt`): the reverse dial
+completed end to end with nobody touching the phone — `speaks first` → `asked the phone to open a
+channel` → `opened auth channel 8` → `auth channel 8 connected by number` → HiChain → 5 GHz 5240 →
+3.5 minutes of `4320` video AUs (6 dropped) and `10000` audio packets with none lost, two streams
+`[1000, 1008]`. The same log disproved a claim this code had been repeating since 2026-12-09: a
+phone also advertises `0xFDEE` while already connected, so the advertisement says "the service is
+up", not "waiting for a car". Only comments and one log reason changed; `busy` already gated the
+dial. See `docs/HICAR_MIGRATION.md` 7.60.
+
 # Unreleased — the 2026-12-09 session's three findings
 
 On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.

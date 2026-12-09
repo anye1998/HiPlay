@@ -170,10 +170,12 @@ internal class HiCarAutoReconnect(
     /**
      * Dials a known phone that is advertising HiCar at this moment.
      *
-     * Only the phone advertises the service while its HiCar app is looking for a car, so this is the
-     * one signal that answers "the driver wants to connect now". It is also the case with no other
-     * answer: on 2026-12-09 the phone advertised 41 times in 20 s and still put nothing on screen,
-     * because what it shows is its own decision, not ours.
+     * The advertisement says the phone's HiCar service is up — not that it is waiting: on
+     * 2026-12-10 the phone this car had already connected was still advertising inside the same
+     * self-scan window. It is still the best moment to dial, because it is the one signal that comes
+     * from the phone rather than from this side's guess, and it is the case with no other answer: on
+     * 2026-12-09 the phone advertised 41 times in 20 s and still put nothing on screen, because what
+     * it shows is its own decision, not ours. `busy` still gates the dial.
      *
      * Called from a BLE scan callback, so everything but the cheapest check happens off that thread:
      * the registry and the switch are preference reads, and the dial blocks.

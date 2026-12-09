@@ -3238,3 +3238,65 @@ HiCar channel closed: IOException
    —— 两条路同时成功，以手机的为准，这是预期行为。
 4. `HiCar access point: local-only hotspot did not report a frequency; closed it`
    —— 这台 ROM 读不到实时频段，无线后备在它上面不可能成功；要看的是 Wi-Fi Direct 那一行。
+
+### 7.60 实车：反向拨号走通了，全程零手点（1.0.6 / 74，2026-12-10 04:02）
+
+`hicar-log-20261210-040631.txt`。从启动到画面出声，手机上**一次都没点**：
+
+```
+redial: this car may dial F8:3B:7E:3E:DD:06
+redial: no phone shows as connected (that is normal — a bonded phone on no profile looks the same), so the last known one is tried blind
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — this car has finished a session with it before
+redial: C0:DA:5E:61:C0:FF is advertising HiCar, but this car has never finished a session with it, so it is not dialled; it has to dial once
+redial: F8:3B:7E:3E:DD:06 is not dialled (redialled 0s ago)
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; this side speaks first there, then asks for a channel to authenticate on
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06)
+redial: this car dialled, so it speaks first (connect id, then the version, summary and encryption request)
+redial: asked the phone to open a channel for authentication
+redial: the phone opened auth channel 8; its service record is 0000fe36-0000-1000-8000-00805f9b34fb
+redial: auth channel 8 connected by number
+HiCar business channel connected (peer F8:3B:7E:3E:DD:06)
+```
+
+7.58 里那三行"下一次看什么"全部按顺序出现，`operationCode` 之后的 HiChain 与手机拨进来时完全一致
+（16 字节会话密钥、`END_SUCCESS`）。随后：
+
+- 5 GHz：`Wi-Fi P2P ready mode=BAND_5_GHZ band=5 GHz channel=48 frequencyMHz=5240 verified=true`，
+  BSSID `9a:bb:1e:f0:95:2d`，手机 `192.168.49.2`。
+- 会话 3.5 分钟：`HiSight: 4320 H.264 access unit(s), 6 dropped`；画面 `1920×944`
+  （`offered 800×480`，窗口跟着实际画面走）。
+- 音频 **10000 包 0 丢 0 重复**，两条流 `[1000, 1008]`：音乐 lane 1008、导航 lane 1000 = `声道 14`，
+  分流消息 `module 4 type 14 ... usage 12 (navigation)` 与 `nav focus: guidance is talking (com.amap.hmapp)` 一致。
+- 触摸双向：`touch: down/up … of 1920x944 sent=true` + `UIBC: N encrypted input event(s) sent`。
+- 两次 `HiCar channel closed: IOException` 都是手机拿到 Wi-Fi 后主动放掉 RFCOMM，日志给的是
+  `the round stays up (DMSDP and video are independent of RFCOMM)`，画面与声音未受影响。
+
+#### 这次日志否定掉的一条假设（写在这里，因为注释和本文档都还照旧写着它）
+
+原来的注释是"手机**只在** HiCar 应用找车时才广播 0xFDEE"。这份日志里，**正在连接的这台手机**
+在同一段 20 秒自扫描窗口内被听到 13 次（`F8:3B:7E:3E:DD:06 x13 rssi=-70 name='anye的Mate 80 Pro Max'`），
+而窗口覆盖了拨号、握手和会话最初十几秒。所以广播只能证明"这台手机的 HiCar 服务开着"，
+**不能**区分"在等车"和"已经连上"。
+
+行为不用改：`attempt()` 里 `busy()` 会挡住会话中的拨号，`reported` 集合挡同一轮内的重复。
+改的是六处注释和一句日志理由（`it is advertising HiCar, so it is looking for a car right now`
+→ `its HiCar service is up and advertising`）。这是同一形状第五次：**一句读起来合理的因果，被当成观测**。
+
+#### 一个对照用的观察
+
+手机端发出的 0xFDEE 载荷与车机端完全是两种东西：
+
+```
+车机（我们的 beacon，11 字节）：01 01 01 03 00 04 0a 04 04 10 14
+手机（Mate 80 Pro Max，19 字节）：06 05 a8 78 33 00 00 04 00 00 11 0e a5 d8 d0 09 d7 dd 85 e0
+```
+
+所以 `HiCar self-scan` 把手机判成"other advertiser, none carrying our payload"是**正确**的，不是漏判。
+将来拿真车机做对照时，要比较的是车机侧那一种格式，不是手机侧这种。
+
+#### 仍然没有验证的
+
+- 命令 4 回 `status≠0`（`the phone refused to open an auth channel (status N)`）——这次是 0。
+- 手机要求加密（`tag 6 = 1`）——这次是 0，明文通道双向可用。
+- 1.0.6 下连续拔插数据线（1.0.3 验过，之后代码没动，但没在这份日志里出现）。
+- 输出音量与随速增益的听感（日志只有 `-6.0 dB` 的档位记录，没有主观结果）。
