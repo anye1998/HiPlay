@@ -1122,6 +1122,9 @@ class HiCarHostActivity : ComponentActivity() {
             return
         }
         appendLog("HiCar sniff: listening only; export the log when the 60 s are up")
+        // A previous scan that already ran out its 60 s is finished, not running; closing it costs
+        // nothing and makes "one scanner at a time" true without having to reason about it.
+        active?.close()
         val probe = HiCarAdvertisementProbe(this) { appendLog(it) }
         sniffer = probe
         // 60 s: long enough to walk around the car while the head unit advertises.

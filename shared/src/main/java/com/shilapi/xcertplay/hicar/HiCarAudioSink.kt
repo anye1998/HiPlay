@@ -74,6 +74,14 @@ internal class HiCarAudioSink(
     @Volatile private var focused = true
 
     /**
+     * Whether the system asked us to make room rather than to stop.
+     *
+     * Kept apart from [focused] because the two have different answers: a duck is played quietly and
+     * recovers by itself when the other app is done, a loss is played not at all.
+     */
+    @Volatile private var duckedBySystem = false
+
+    /**
      * Whether the media lane currently holds audio focus.
      *
      * The screen needs it for one decision: the media-button session exists only while we hold focus,
@@ -118,15 +126,21 @@ internal class HiCarAudioSink(
      */
     @Volatile private var navigationPrompts = false
 
+    /** When the current prompt started, so the move can wait out [HiCarAudioSettings.PROMPT_GRACE_MILLIS]. */
+    @Volatile private var promptStartedAt = 0L
+
     /**
-     * True once the phone has shown it splits guidance into its own lane.
+     * The router's answer to "does this phone split guidance into its own lane", wired in by the
+     * session.
      *
-     * Set by the session from the router, which is the only place that sees the evidence (bus 8
-     * packets, split focus messages, the multi-bus policy). It matters here because it decides
-     * whether a prompt has to move the music lane: when guidance has a lane of its own, the music
-     * stays where it is and the navigation lane carries the prompt.
+     * There used to be a copy here as well, written only from a focus message. That is not the only
+     * evidence — a packet numbered on bus 0 or bus 8 proves the same thing, and it usually arrives
+     * first — so the two could disagree, and on 2026-12-09 they did: the stream had already proven
+     * the split while this side still believed the phone mixed guidance into the music, and the first
+     * prompt of a re-plugged session moved the music onto the navigation channel for a quarter of a
+     * second. Asking the router removes the copy, so there is nothing left to disagree.
      */
-    @Volatile var splitAudio: Boolean = false
+    @Volatile var splitEvidence: () -> Boolean = { false }
 
     /** True when the platform has an AAC decoder; without one, the speaker stays unannounced. */
     val ready: Boolean
@@ -181,11 +195,7 @@ internal class HiCarAudioSink(
         mediaLevelDb = next.levelDbFor(HiCarAudioRoute.MEDIA)
         navigationLevelDb = next.levelDbFor(HiCarAudioRoute.NAVIGATION)
         if (next.mediaLevel != before.mediaLevel || next.navigationLevel != before.navigationLevel) {
-            onLog(
-                "audio: levels music ${next.mediaLevel}%, navigation ${next.navigationLevel}% " +
-                    "(music ${decibels(next.mediaLevel)}, navigation ${decibels(next.navigationLevel)}); " +
-                    "applied from the next block on",
-            )
+            onLog(HiCarAudioText.levels(next.mediaLevel, next.navigationLevel))
         }
         if (next.mediaStream != before.mediaStream || next.navigationStream != before.navigationStream) {
             onLog(
@@ -206,24 +216,26 @@ internal class HiCarAudioSink(
         if (active) holdDuck() else releaseDuck()
         if (navigationPrompts == active) return
         navigationPrompts = active
-        // Only worth a line when the channel really changes; a phone that splits its audio keeps the
-        // music where it is, and its prompt arrives on the navigation lane instead.
-        if (settings.streamForMedia(active, navigationSplit()) != settings.mediaStream) {
+        promptStartedAt = System.nanoTime()
+        // The move itself is the playback thread's decision (it needs [HiCarAudioSettings.PROMPT_GRACE_MILLIS]
+        // to tell a phone that mixes from one that splits); this line only says what was heard and
+        // what will follow. `buildTrack` logs the move when it happens.
+        if (active && !navigationSplit() && settings.navigationStream != HiCarAudioSettings.AUTO) {
             onLog(
-                if (active) {
-                    "audio: guidance is talking and the phone mixes it into the music; the music lane " +
-                        "moves to ${HiCarAudioSettings.label(settings.navigationStream)} until it stops"
-                } else {
-                    "audio: guidance stopped; the music lane is back on " +
-                        HiCarAudioSettings.label(settings.mediaStream)
-                },
+                "audio: guidance is talking; the music lane moves to " +
+                    "${HiCarAudioSettings.label(settings.navigationStream)} in " +
+                    "${HiCarAudioSettings.PROMPT_GRACE_MILLIS} ms unless the phone splits the prompt out first",
             )
         }
     }
 
-    /** True when guidance has a lane of its own, by the router's verdict or by a lane existing. */
+    /** True when guidance has a lane of its own: the router's evidence, or a navigation lane existing. */
     private fun navigationSplit(): Boolean =
-        splitAudio || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
+        splitEvidence() || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
+
+    /** How long the current prompt has been talking, which is what the grace is measured against. */
+    private fun promptAgeMillis(): Long =
+        if (!navigationPrompts) 0L else (System.nanoTime() - promptStartedAt) / 1_000_000
 
     /**
      * Sets the gain for the three lanes the speed curve may drive, in dB.
@@ -265,11 +277,7 @@ internal class HiCarAudioSink(
     }
 
     /** A level in the words the log uses: a signed dB figure, or `silent` at zero. */
-    private fun decibels(level: Int): String = if (level <= HiCarAudioSettings.MIN_LEVEL) {
-        "silent"
-    } else {
-        "%+.1f dB".format(HiCarAudioSettings.levelDb(level))
-    }
+    private fun decibels(level: Int): String = HiCarAudioText.decibels(level)
 
     /** The gain currently applied to music, for the settings screen. */
     val currentSpeedGainDb: Double get() = mediaGainDb
@@ -320,6 +328,9 @@ internal class HiCarAudioSink(
         /** The channel the current track was built on, and what it plays, so a change can be seen. */
         private var builtStream = Int.MIN_VALUE
         private var builtCodec = HiCarAudioCodec.AAC
+
+        /** Blocks this lane has recovered from, so the log can be throttled without losing the count. */
+        private var failures = 0L
         @Volatile private var closed = false
 
         fun enqueue(frame: HiCarAudioFrame) {
@@ -369,7 +380,12 @@ internal class HiCarAudioSink(
         }
 
         private fun startWorker() {
-            if (worker != null) return
+            val current = worker
+            if (current != null && current.isAlive) return
+            // A thread that has stopped while frames keep arriving is the failure mode that made the
+            // car go silent on 2026-12-08: the frame never reached the speaker again, and nothing said
+            // so. Starting a new one is cheap; the log records why it was needed.
+            if (current != null) onLog(HiCarAudioText.restarted(route.name.lowercase()))
             worker = Thread({ run() }, "hicar-audio-${route.name.lowercase()}").also {
                 it.isDaemon = true
                 it.start()
@@ -377,100 +393,138 @@ internal class HiCarAudioSink(
         }
 
         private fun run() {
-            var codec: MediaCodec? = null
             var pending: HiCarAudioFrame? = null
             val info = MediaCodec.BufferInfo()
-            try {
-                while (!closed && !this@HiCarAudioSink.closed) {
-                    // A prompt starting or ending can change which channel the music belongs on. The
-                    // rebuild happens here, on the playback thread, so it cannot race a write.
-                    val wantedStream = wantedStream()
-                    if (track != null && builtStream != wantedStream) {
-                        buildTrack(rate, channels, encoding, builtCodec)
-                    }
-                    if (route == HiCarAudioRoute.MEDIA && paused) {
-                        pending?.wipe()
-                        pending = null
-                        applyVolume(0f)
-                        Thread.sleep(20)
-                        continue
-                    }
-                    // An idle lane still has to notice that the duck is over, or the music would stay
-                    // quiet until the next track starts.
-                    applyVolume(targetVolume())
-                    if (pending == null) pending = queue.poll(IDLE_POLL_MILLIS, TimeUnit.MILLISECONDS)
-                    val frame = pending
-                    if (frame != null && frame.codec == HiCarAudioCodec.PCM) {
-                        // PCM needs no decoder: it is already what an AudioTrack takes. The rate and
-                        // channel count are the ones the phone declared, and nothing in the stream
-                        // says otherwise.
-                        if (track == null || frame.sampleRate != rate || frame.channels != channels) {
-                            rate = frame.sampleRate
-                            channels = frame.channels
-                            buildTrack(
-                                frame.sampleRate,
-                                frame.channels,
-                                AudioFormat.ENCODING_PCM_16BIT,
-                                HiCarAudioCodec.PCM,
-                            )
-                        }
-                        writePcm(frame.data, frame.bigEndian)
-                        frame.wipe()
-                        pending = null
-                    } else if (frame != null) {
-                        if (codec == null || frame.sampleRate != rate || frame.channels != channels) {
-                            codec?.let { old -> runCatching { old.stop() }; runCatching { old.release() } }
-                            codec = createDecoder(frame.sampleRate, frame.rateIndex, frame.channels)
-                            decoder = codec
-                            rate = frame.sampleRate
-                            channels = frame.channels
-                        }
-                        val input = codec.dequeueInputBuffer(5_000)
-                        if (input >= 0) {
-                            val buffer = codec.getInputBuffer(input) ?: throw IOException("AAC input buffer")
-                            if (buffer.capacity() < frame.data.size) throw IOException("AAC input capacity")
-                            buffer.clear()
-                            buffer.put(frame.data)
-                            codec.queueInputBuffer(input, 0, frame.data.size, 0, 0)
-                            frame.wipe()
-                            pending = null
-                        }
-                    }
-                    val output = codec?.dequeueOutputBuffer(info, 5_000) ?: MediaCodec.INFO_TRY_AGAIN_LATER
-                    when {
-                        output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            val actual = codec?.outputFormat ?: continue
-                            val sampleRate = actual.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                            val channelCount = actual.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                            val pcmEncoding = if (actual.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                                actual.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                            } else {
-                                AudioFormat.ENCODING_PCM_16BIT
-                            }
-                            if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT || channelCount !in 1..2) {
-                                throw IOException("AAC output PCM format")
-                            }
-                            buildTrack(sampleRate, channelCount, pcmEncoding)
-                        }
+            while (!closed && !this@HiCarAudioSink.closed) {
+                try {
+                    pending = step(pending, info)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                } catch (failure: IOException) {
+                    pending = recover(pending, failure.message ?: "I/O failure")
+                } catch (failure: RuntimeException) {
+                    // Nothing a single block can do may end the lane. A format string used to be able
+                    // to (`IllegalFormatConversionException` from the limiter line), which stopped
+                    // playback for the rest of the session with the picture still running.
+                    pending = recover(pending, failure.javaClass.simpleName)
+                }
+            }
+            pending?.wipe()
+        }
 
-                        output >= 0 -> {
-                            try {
-                                if (info.size > 0) write(codec?.getOutputBuffer(output))
-                            } finally {
-                                codec?.releaseOutputBuffer(output, false)
-                            }
-                        }
+        /** One iteration of the play loop; returns the frame still waiting to be fed, if any. */
+        private fun step(pendingIn: HiCarAudioFrame?, info: MediaCodec.BufferInfo): HiCarAudioFrame? {
+            var pending = pendingIn
+            // A prompt starting or ending can change which channel the music belongs on. The rebuild
+            // happens here, on the playback thread, so it cannot race a write.
+            val wantedStream = wantedStream()
+            if (track != null && builtStream != wantedStream) {
+                buildTrack(rate, channels, encoding, builtCodec)
+            }
+            if (route == HiCarAudioRoute.MEDIA && paused) {
+                pending?.wipe()
+                applyVolume(0f)
+                Thread.sleep(20)
+                return null
+            }
+            // An idle lane still has to notice that the duck is over, or the music would stay quiet
+            // until the next track starts.
+            applyVolume(targetVolume())
+            if (pending == null) pending = queue.poll(IDLE_POLL_MILLIS, TimeUnit.MILLISECONDS)
+            val frame = pending
+            if (frame != null && frame.codec == HiCarAudioCodec.PCM) {
+                // PCM needs no decoder: it is already what an AudioTrack takes. The rate and channel
+                // count are the ones the phone declared, and nothing in the stream says otherwise.
+                if (track == null || frame.sampleRate != rate || frame.channels != channels) {
+                    rate = frame.sampleRate
+                    channels = frame.channels
+                    buildTrack(
+                        frame.sampleRate,
+                        frame.channels,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        HiCarAudioCodec.PCM,
+                    )
+                }
+                writePcm(frame.data, frame.bigEndian)
+                frame.wipe()
+                pending = null
+            } else if (frame != null) {
+                if (decoder == null || frame.sampleRate != rate || frame.channels != channels) {
+                    decoder?.let { old -> runCatching { old.stop() }; runCatching { old.release() } }
+                    decoder = createDecoder(frame.sampleRate, frame.rateIndex, frame.channels)
+                    rate = frame.sampleRate
+                    channels = frame.channels
+                }
+                val codec = decoder ?: return pending
+                val input = codec.dequeueInputBuffer(5_000)
+                if (input >= 0) {
+                    val buffer = codec.getInputBuffer(input) ?: throw IOException("AAC input buffer")
+                    if (buffer.capacity() < frame.data.size) throw IOException("AAC input capacity")
+                    buffer.clear()
+                    buffer.put(frame.data)
+                    codec.queueInputBuffer(input, 0, frame.data.size, 0, 0)
+                    frame.wipe()
+                    pending = null
+                }
+            }
+            val codec = decoder
+            val output = codec?.dequeueOutputBuffer(info, 5_000) ?: MediaCodec.INFO_TRY_AGAIN_LATER
+            when {
+                output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    val actual = codec?.outputFormat ?: return pending
+                    val sampleRate = actual.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    val channelCount = actual.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    val pcmEncoding = if (actual.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        actual.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                    } else {
+                        AudioFormat.ENCODING_PCM_16BIT
+                    }
+                    if (pcmEncoding != AudioFormat.ENCODING_PCM_16BIT || channelCount !in 1..2) {
+                        throw IOException("AAC output PCM format")
+                    }
+                    buildTrack(sampleRate, channelCount, pcmEncoding)
+                }
+
+                output >= 0 -> {
+                    try {
+                        if (info.size > 0) write(codec?.getOutputBuffer(output))
+                    } finally {
+                        codec?.releaseOutputBuffer(output, false)
                     }
                 }
-            } catch (failure: IOException) {
-                if (!closed) onLog("audio: ${route.name.lowercase()} playback stopped (${failure.message})")
-            } catch (failure: RuntimeException) {
-                if (!closed) onLog("audio: ${route.name.lowercase()} playback stopped (${failure.javaClass.simpleName})")
-            } catch (failure: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } finally {
-                pending?.wipe()
             }
+            return pending
+        }
+
+        /**
+         * Throws away what cannot be played and builds it again on the next block.
+         *
+         * Called for a failed block, never for a closed lane. The decoder and the track are the two
+         * things that can wedge, so both go; the frame that failed goes with them. Retries back off
+         * so a format the decoders refuse cannot turn into a busy loop, and the tenth failure and
+         * every twentieth after it are logged — the first three are worth a line on their own.
+         */
+        private fun recover(pending: HiCarAudioFrame?, reason: String): HiCarAudioFrame? {
+            pending?.wipe()
+            if (closed || this@HiCarAudioSink.closed) return null
+            failures++
+            if (failures <= 3 || failures % 20 == 0L) {
+                onLog(HiCarAudioText.recovered(route.name.lowercase(), reason, failures))
+            }
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            decoder = null
+            runCatching { track?.pause() }
+            runCatching { track?.flush() }
+            runCatching { track?.release() }
+            track = null
+            builtStream = Int.MIN_VALUE
+            appliedVolume = -1f
+            rate = 0
+            channels = 0
+            runCatching { Thread.sleep(minOf(1_000L, 50L * failures)) }
+            return null
         }
 
         private fun createDecoder(sampleRate: Int, rateIndex: Int, channelCount: Int): MediaCodec {
@@ -525,6 +579,7 @@ internal class HiCarAudioSink(
                 settings.streamForMedia(
                     navigationPrompt = this@HiCarAudioSink.navigationPrompts,
                     navigationSplit = this@HiCarAudioSink.navigationSplit(),
+                    promptAgeMillis = this@HiCarAudioSink.promptAgeMillis(),
                 )
             } else {
                 settings.streamFor(route)
@@ -533,6 +588,7 @@ internal class HiCarAudioSink(
         private fun targetVolume(): Float {
             if (route != HiCarAudioRoute.MEDIA) return 1f
             if (paused || !focused) return 0f
+            if (duckedBySystem) return SYSTEM_DUCK_LEVEL
             return if (System.nanoTime() < duckedUntil.get()) DUCK_LEVEL else 1f
         }
 
@@ -588,10 +644,14 @@ internal class HiCarAudioSink(
             val stats = HiCarPcmGain.applyPcm16(samples, 0, samples.size, gain)
             if (gain != 0.0 && stats.limited > 0 && (decoded <= 3 || decoded % 400 == 0L)) {
                 onLog(
-                    "audio: ${route.name.lowercase()} gain %+.1f dB (speed %+.1f, level %+.1f), " +
-                        "limiter engaged on %d of %d samples".format(
-                            gain, speedDb, levelDb, stats.limited, stats.samples,
-                        ),
+                    HiCarAudioText.limiter(
+                        lane = route.name.lowercase(),
+                        gainDb = gain,
+                        speedDb = speedDb,
+                        levelDb = levelDb,
+                        limited = stats.limited,
+                        samples = stats.samples,
+                    ),
                 )
             }
             var offset = 0
@@ -607,11 +667,7 @@ internal class HiCarAudioSink(
                 if (decoded <= 3 || decoded % 400 == 0L) {
                     val lanesText = streamFrames.entries.sortedBy { it.key }
                         .joinToString(", ") { "${it.key}=${it.value}" }
-                    onLog(
-                        "audio: $decoded PCM block(s) on ${route.name.lowercase()}" +
-                            (if (gain != 0.0) " (%+.1f dB)".format(gain) else "") +
-                            "; frames by stream: $lanesText",
-                    )
+                    onLog(HiCarAudioText.blocks(decoded, route.name.lowercase(), gain, lanesText))
                 }
             }
         }
@@ -759,9 +815,37 @@ internal class HiCarAudioSink(
     private fun requestFocus() {
         val audioManager = manager ?: return
         val change: (Int) -> Unit = { value ->
-            focused = value == AudioManager.AUDIOFOCUS_GAIN
+            val before = focused
+            when (value) {
+                // A duck is not a loss: the other app wants to be heard over us, which on a head unit
+                // is a short system prompt, not a reason to stop the music and rebuild it later.
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    focused = true
+                    duckedBySystem = true
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    focused = true
+                    duckedBySystem = false
+                }
+                else -> {
+                    focused = false
+                    duckedBySystem = false
+                }
+            }
             paused = !focused
             if (!focused) reset()
+            // This used to be silent, so a session that went quiet because the car's own audio took
+            // the focus looked exactly like a broken stream in the log.
+            if (before != focused || value == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                onLog(
+                    "audio: focus ${focusName(value)}; the music lane " +
+                        if (focused) {
+                            if (duckedBySystem) "ducks to ${(SYSTEM_DUCK_LEVEL * 100).toInt()}%" else "plays at its own level"
+                        } else {
+                            "pauses"
+                        },
+                )
+            }
             onFocusChanged?.invoke(focused)
             Unit
         }
@@ -773,7 +857,10 @@ internal class HiCarAudioSink(
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build(),
                 )
-                .setWillPauseWhenDucked(true)
+                // False on purpose: this side ducks by itself, so it wants the system's "make room"
+                // callback (LOSS_TRANSIENT_CAN_DUCK) rather than a transient loss that pauses the
+                // lane and rebuilds it afterwards.
+                .setWillPauseWhenDucked(false)
                 .setOnAudioFocusChangeListener(change)
                 .build()
             focusRequest = request
@@ -799,6 +886,15 @@ internal class HiCarAudioSink(
         focusRequest = null
     }
 
+    /** The focus callback's constant as a name, so the log says which one arrived. */
+    private fun focusName(value: Int): String = when (value) {
+        AudioManager.AUDIOFOCUS_GAIN -> "granted"
+        AudioManager.AUDIOFOCUS_LOSS -> "lost"
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> "lost for now"
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> "the system wants room"
+        else -> "changed ($value)"
+    }
+
     private companion object {
         const val MIME = "audio/mp4a-latm"
         const val QUEUE_FRAMES = 48
@@ -808,6 +904,9 @@ internal class HiCarAudioSink(
 
         /** Music drops to about -10 dB while a prompt is talking. */
         const val DUCK_LEVEL = 0.32f
+
+        /** And to about -14 dB when the system asks for room, which is a different thing entirely. */
+        const val SYSTEM_DUCK_LEVEL = 0.20f
 
         /**
          * How long one prompt keeps the music down.

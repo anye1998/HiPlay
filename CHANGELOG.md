@@ -1,3 +1,155 @@
+# Unreleased — the 2026-12-10 review (1.0.6)
+
+On `fix/cable-replug-and-wireless-redial`, not in `main` yet. This is a read of the whole receive
+path after the reverse-dial work landed, looking for the same shape the last three bugs had: a place
+where nothing happening was read as something being false.
+
+- **Every round left a BLE scanner behind.** `startWireless` assigned `probe = HiCarAdvertisementProbe(…)`
+  without closing the previous one, and only the teardown path closed it. A round that restarted — the
+  normal thing after a phone goes away — added a second callback with its own "already reported" set,
+  so one advertising phone was dialled once per round that had ever started, and the radio never went
+  quiet. The field is now closed before it is replaced.
+
+- **The two sides could both think they were dialling.** `dial()` checks `busy()`/`channelOpen()`
+  after its connect, but the phone can dial in between that check and `adoptOutgoing`. The reverse
+  socket is now refused when a control channel is already being served, which is the case where the
+  driver is already looking at the phone's own channel.
+
+- **A refusal, an unusable answer and no answer were the same thing in the log.** Command 4 has three
+  outcomes, and only two were reported: accepted-with-a-channel, and refused. A phone that answered
+  `status = 0` with a channel outside 1–30 was silently dropped (GGBondLab/OpenHC reports that as a
+  refusal). It now gets its own sentence with the number in it, and — unlike a refusal — it does not
+  latch: a second answer naming a usable channel is still dialled.
+
+- **A phone that wants encrypted frames said so, and this side said nothing back.** The request
+  (`tag 5`) is sent as 0 and the answer (`tag 6`) was only ever recorded as a bit. When the phone
+  answers 1, this build cannot read the next frame, and the only trace was
+  `HiCar protocol stopped: encrypted before authentication` one frame later. The switch is now kept
+  as `peerFraming` and the log names it before the channel dies:
+  `the phone answered with encrypted frames (tag 6 = 1); this build only reads plaintext`.
+
+- **"Wrong band" was claimed for an access point that never said which band it used.** A null
+  frequency was folded into the rejection path, so the log read *settled on unknown MHz, not an
+  accepted 5 GHz channel* and the status said `hotspot band`. The cause was a pilot that did not
+  report, which is a different repair from channel selection. Null is now reported as its own
+  sentence and does not set `bandRefused`.
+
+- **Two triggers could pass the cooldown at once.** The startup dial and an advertisement heard
+  during it both read `lastAttemptMillis`, decided, and wrote it; a read-check-write with no lock let
+  both through and opened two channels to one phone. Decide-and-record is now one step.
+
+- **`createInsecureRfcommSocket(int)` can throw something that is not an IOException.** A vendor
+  build's `SecurityException` or a closed adapter's `IllegalStateException` escaped the `catch`,
+  leaking the socket and killing the thread that was about to serve it. Both dial paths now close
+  what they opened and report the class. The success line also stopped saying "accepted on the
+  phone" for a socket that merely connected.
+
+- **The retry sleep could end the dial thread without a word.** `Thread.sleep` throws
+  `InterruptedException`; nothing caught it, so an interrupted receiver silently stopped retrying.
+  It is now caught, the flag restored, and one line says so.
+
+- **"The oldest is the one dropped" was not true.** `HiCarPhoneRegistry` kept a `StringSet`, which has
+  no order, so the phone evicted at the limit was arbitrary — possibly the one just used. The order is
+  now stored as a list (newest last), with the old set still read so an update keeps its phones.
+
+435 unit tests (shared 392, common 43). Version 1.0.6 / 74.
+
+**Verified on the car** (2026-12-10 04:02, `hicar-log-20261210-040631.txt`): the reverse dial
+completed end to end with nobody touching the phone — `speaks first` → `asked the phone to open a
+channel` → `opened auth channel 8` → `auth channel 8 connected by number` → HiChain → 5 GHz 5240 →
+3.5 minutes of `4320` video AUs (6 dropped) and `10000` audio packets with none lost, two streams
+`[1000, 1008]`. The same log disproved a claim this code had been repeating since 2026-12-09: a
+phone also advertises `0xFDEE` while already connected, so the advertisement says "the service is
+up", not "waiting for a car". Only comments and one log reason changed; `busy` already gated the
+dial. See `docs/HICAR_MIGRATION.md` 7.60.
+
+# Unreleased — the 2026-12-09 session's three findings
+
+On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.
+
+- **Music came out of the guidance speaker once, after a re-plug.** The 2026-12-09 log has the
+  sequence in full: `nav focus: guidance is talking` → `audio: guidance is talking; the music lane
+  moves to 声道 14 in 250 ms unless the phone splits the prompt out first` → `audio: media lane moved
+  to 声道 14` → and only then the split notice. Two things had to go wrong together. The phone's
+  split notice came more than the 250 ms grace after the prompt this time (it came within a few ms in
+  the previous session), and the sink believed the phone mixed guidance into the music even though
+  the stream had already proven otherwise: bus 8 was seen on the first packet of that session. The
+  sink kept its own copy of "the phone splits", set only from a focus message, while the router —
+  which sees the packets — knew. The sink now asks the router instead of keeping a copy
+  (`splitEvidence`), `splitting` is volatile because the two readers are on different threads, and a
+  packet on bus 0 counts as proof too: it is the same evidence and often the earlier one, since a
+  prompt can arrive before any music does.
+
+- **Wireless still needed a tap, and twice showed nothing at all.** All three rounds of the log carry
+  `redial: no phone is connected on the hands-free, media or LE profile yet` — including the third,
+  where the phone dialled in seconds later. A phone that is merely switched on and bonded is on no
+  profile, so "ask the system what is connected" cannot answer the question it was asked. Two new
+  triggers: at startup the phone this car last finished a session with is dialled blind (a refused
+  connect costs a log line), and the self-scan now reports any 0xFDEE advertiser — a phone only
+  advertises HiCar while its own app is looking for a car, which is exactly when a reverse dial is
+  wanted. `HiCarReconnectTrigger` grew a `Trigger` enum so the log says which of them allowed the
+  dial.
+
+- **The cable re-plug fix works on the car** (this branch, unchanged): `USB: device detached` →
+  `wired: the port is free; a phone plugged back in is driven again with a fresh car-info block` →
+  `wired: car info may be sent — /dev/bus/usb/001/029 is a new insertion` → `car info 91 bytes -> 91`.
+  A second session followed, with a new phone address (192.168.66.54).
+
+
+On the branches `fix/audio-drop-and-first-prompt` (1.0.1) and
+`fix/cable-replug-and-wireless-redial` (1.0.2), not in `main` yet.
+
+- **Re-plugging the cable did nothing until the app was killed.** The 2026-12-08 report: the cable
+  works, it is pulled out, it is plugged back in, and the receiver sits there. Three separate
+  dead-ends, none of which retried: `usedThisPlug` was a boolean that stayed true for the whole
+  session and only cleared five seconds *after* an unplug (a normal-speed re-plug is 1-3 s, so the
+  block was refused); nothing tried again after a refusal, because the device was already in
+  `tried` and the attach broadcast does not repeat; and an opened port was only released on
+  teardown while `pollPort` skips everything while a port exists, so one leftover port disabled
+  every later insertion. The rule now lives in `HiCarCableInsertion` (unit-tested): a different
+  `/dev/bus/usb` name is a new insertion and goes at once, the same name waits out the phone's
+  settle time on the carrier thread instead of giving up, the port remembers which device it
+  belongs to and is dropped when that device leaves the bus, and a detach clears the device from
+  `tried`, any pending permission wait and the previous path. See `docs/HICAR_WIRED.md` §七.
+
+- **The wireless start needed a second tap on the phone because this side never dialled.** In the
+  2026-12-08 log the receiver logged `redial: watching for the phone's Bluetooth link` and then
+  nothing: `ACTION_ACL_CONNECTED` never arrived, because the phone's link was already up before the
+  app started — the ordinary case on a head unit. The reverse dial (OpenHC's 「自动连接手机」, the
+  mechanism that starts a session with nobody touching the screen) was waiting for an event that had
+  already happened. `HiCarAutoReconnect.dialKnownNow()` now asks the system which phones are
+  connected (`BluetoothProfile.HEADSET`/`A2DP` proxies plus GATT) and dials the ones this car
+  already knows, through the same rules and 20 s cooldown as the broadcast path; a failed dial is
+  retried once, because a phone whose HiCar service is still waking up refuses the first one. A
+  cable session also remembers the phone now: the phone announces its own Bluetooth address on the
+  cable's control channel, and that is the address the wireless side has to dial. See
+  `docs/HICAR_MIGRATION.md` §7.56.
+
+- **A log line could silence the music for the rest of the drive.** The 2026-12-08 log ends the media
+  lane with `audio: media playback stopped (IllegalFormatConversionException)` 180 s into a six-minute
+  session, and every later heartbeat still said `audio=playing` because the datagrams kept arriving —
+  the play thread had simply ended. The limiter line had been split into two literals with `.format`
+  applied to the second one only, so `%d of %d samples` was given three doubles first. Every line the
+  audio sink logs is now built by a typed function in `HiCarAudioText` (and formatted with
+  `Locale.ROOT`), `HiCarAudioTextTest` formats each one, and a lane no longer dies from a bad block:
+  `run()` catches per block, rebuilds the decoder and track, backs off, and logs
+  `audio: <lane> recovered from <reason> (n so far)`. A play thread that has stopped is also started
+  again on the next frame, which is the case the old code could never leave.
+- **The first prompt of a session came out of the music channel.** The frame that says guidance is
+  talking arrives *before* the notice that the phone splits the prompt into its own lane — 5 ms
+  earlier in that same log. Until the split notice landed, a packet numbered on the split bus was
+  routed as music, so the prompt's first syllable played through the music track. The router now takes
+  the navigation-focus frame as evidence (`navigating`), so bus 0 is guidance from the first packet.
+  On the music side, the lane no longer chases a prompt immediately either: it waits
+  `HiCarAudioSettings.PROMPT_GRACE_MILLIS` (250 ms), which is long enough to catch that pair and short
+  enough that a phone which really mixes guidance into the music has moved before the first syllable.
+  The old behaviour built a track on the navigation channel and tore it down again inside 5 ms.
+- **Audio focus is logged, and a duck is no longer a pause.** A head unit's own prompts ask for room
+  rather than taking the session away; that now plays the music at 20 % instead of stopping and
+  rebuilding it, and every focus transition prints a line (`audio: focus lost for now; the music lane
+  pauses`). Without it, a session that went quiet because the car took the focus looked exactly like a
+  broken stream.
+
 # 1.0 — HiCar only, 2026-12-05
 
 The first version that does the whole job on a car: wired HiCar runs end to end on a BYD 宋Plus

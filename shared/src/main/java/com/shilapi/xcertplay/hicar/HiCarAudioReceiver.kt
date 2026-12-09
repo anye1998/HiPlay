@@ -52,23 +52,33 @@ internal class HiCarAudioReceiver(
      */
     val streamingNow: Boolean get() = !closed && streaming
 
-    /** True once the phone has shown it splits guidance into its own lane. */
-    val splitAudio: Boolean get() = media.router.splitting
-
     /**
      * A focus message from the phone, handed to the router that decides each lane's channel.
      *
      * The router's answer is what makes bus 0 arrive on the navigation lane instead of in the music,
-     * so its note goes to the session log; the sink is told as soon as splitting is established, so
-     * the music lane stops moving to the navigation channel for a prompt that has its own lane.
+     * so its note goes to the session log. Nothing is pushed to the sink: it reads the router through
+     * [HiCarAudioSink.splitEvidence], so there is one answer, not two that can disagree.
      */
     fun onPhoneAudioFocus(split: Boolean, request: Boolean, route: HiCarAudioRoute?, multiPolicy: Boolean) {
         media.router.onFocus(split, request, route, multiPolicy)?.let(onLog)
-        if (media.router.splitting) sink.splitAudio = true
     }
+
+    /**
+     * The phone's navigation-focus frame, which arrives *before* the split notice does.
+     *
+     * Handing it to the router is what keeps the first packet of the first prompt out of the music
+     * lane: a packet numbered on the split bus belongs to the prompt, and this is the earliest
+     * evidence that a prompt is the thing that is talking.
+     */
+    fun onPhoneNavFocus(active: Boolean) = media.router.onNavigationFocus(active)
 
     init {
         socket.soTimeout = RECEIVE_TIMEOUT_MILLIS
+        // The router sees every piece of evidence (bus 0 or 8 packets, split focus messages, the
+        // multi-bus policy); the sink only needs the verdict, so it asks instead of keeping a copy.
+        // A copy is what let the two disagree on 2026-12-09: the stream had already proven the split
+        // while the sink still believed guidance was mixed into the music.
+        sink.splitEvidence = { media.router.splitting }
         Thread({ receive() }, "hicar-audio-udp").also {
             it.isDaemon = true
             it.start()

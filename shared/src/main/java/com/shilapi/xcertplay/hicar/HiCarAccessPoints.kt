@@ -30,7 +30,7 @@ internal object HiCarAccessPoints {
     fun open(
         backends: List<Backend>,
         timeoutMillis: Long,
-        accepted: (Int?) -> Boolean,
+        accepted: (Int) -> Boolean,
         log: (String) -> Unit = {},
     ): Outcome {
         val reasons = ArrayList<String>()
@@ -52,11 +52,22 @@ internal object HiCarAccessPoints {
                 log("HiCar access point: ${backend.name} failed (${failure.javaClass.simpleName})")
                 continue
             }
-            if (!accepted(info.frequencyMHz)) {
+            val frequency = info.frequencyMHz
+            if (frequency == null) {
+                // Nothing was reported. That is "unknown", not "wrong band": calling it a rejected
+                // channel would send the next reader to channel selection while the real gap is
+                // that this pilot never told us which band it settled on. It is also not counted as
+                // [bandRefused], because there is no evidence about the band at all.
+                runCatching { manager.close() }
+                reasons += "${backend.name} started but did not report the frequency it settled on, " +
+                    "so its band cannot be checked"
+                log("HiCar access point: ${backend.name} did not report a frequency; closed it")
+                continue
+            }
+            if (!accepted(frequency)) {
                 // Close it before trying the next backend: a group left up would hold the radio.
                 runCatching { manager.close() }
                 bandRefused = true
-                val frequency = info.frequencyMHz?.toString() ?: "unknown"
                 reasons += "${backend.name} settled on $frequency MHz, not an accepted 5 GHz channel"
                 log("HiCar access point: ${backend.name} settled on $frequency MHz; closed it")
                 continue

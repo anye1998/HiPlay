@@ -570,6 +570,12 @@ aReplacementSessionDetachesTheOldClusterSurfaceUntilItsOwnMainFrame` 失败过 *
 
 ### 7.10 第八次实测：广播确认在空口，手机缺的是"BR 地址"
 
+> **这一条只作为当时的排查记录留着；它由此推出来的「无线不可能打通、必须改 ROM」已经被
+> 2026-12-08 的无线会话否定。** 那次确实连上了：手机发现 `0xFDEE`、拨进 RFCOMM、HiChain 通过、
+> Wi-Fi Direct 5200 MHz 起热点，6 分钟会话 4920 个 access unit 0 丢、22500 个音频包 0 丢。
+> 「广播用 RPA、手机解不回身份地址」这个**观察**仍然成立（所以手机不会自己弹框，要点一下），
+> 但它不阻止连接：补上车机主动回拨就是 §7.56 做的事。当前状态见 `README.md` 的「现状」。
+
 `hicar-log-20261114-142324.txt` 与手机端 nRF Connect 截图（14:22）是这一轮的两份证据。第一次拿到**第三方证明广播真的发了出去**：
 
 ```
@@ -3027,3 +3033,270 @@ com.byd.hicar         /system/app/HiCar/…                       ← 车厂那�
 所以顺序应该是：先验证"这条 91 字节能不能让手机切成 NCM"（能看见的现象是它重新枚举出
 `0xFF/0x02/0x16` 的接口），再解决"谁来给这个接口配地址"。第一步是纯协议、可以立刻试；第二步取决于
 这台车机愿不愿意把网口交给第三方。
+
+### 7.56 无线每次都要在手机上再点一次「连接」：回连少了一场事件
+
+用户实述：车机侧点连接之后，手机端还要再点一下"连接"才能连上；以前连过的手机按理不该再确认。
+
+**先看证据，不猜。** 2026-12-08 那份无线日志（`hicar-log-20261208-213453.txt`，Mate 80 Pro Max，
+6 分钟会话）里的顺序是：
+
+```
+redial: watching for the phone's Bluetooth link          ← 只在这里等，之后没有任何 redial 行
+HiCar advertisement started (11 bytes of 0xFDEE …)
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06) ← 手机自己拨进来的
+HiCar handshake: has_pin=false usb_connection=false version=15.2.0.255; this session is Bluetooth
+```
+
+也就是说车机这一侧**从头到尾没有发起过连接**：它打开了监听、挂了广播，然后等手机来找。而"手机自己
+来找"这件事在鸿蒙上是要人点一下的——除非车机主动拨它。
+
+`HiCarAutoReconnect` 本来就是为了补这一半而写的（OpenHC 的「自动连接手机」，注释里写着
+"what makes a session start with nobody touching the screen"），但它只挂在
+`ACTION_ACL_CONNECTED` 上——**手机在这之前就已经连上车机蓝牙了**（上车自动连车载免提），这条广播
+永远不会再来一次。日志里那句 `redial: watching for the phone's Bluetooth link` 之后再无下文，正是
+这个：在等一个已经发生过的事件。
+
+**改法**：不再只等事件，主动问系统"现在有哪台手机连着"。
+
+- 新增 `HiCarConnectedPhones`：通过 `BluetoothProfile.HEADSET` / `A2DP` 的 profile proxy 取
+  `connectedDevices`，再补一条 `BluetoothManager.getConnectedDevices(GATT)`（只连了 LE 的手机不出现
+  在前两个里）。取到地址后走与广播路径**同一套**判定（`HiCarReconnectTrigger` + 20 s 冷却），
+  只拨名单里的手机。
+- 回合开始时调用：`startAcceptLoops()` 里，广播/监听都起来之后调 `redial.dialKnownNow()`，在独立线程
+  里做（profile proxy 是异步的，不能占住启动线程）。
+- **有线也教车机认识这台手机**：手机在控制通道上会报自己的蓝牙地址（TLV 8），有线会话拿到密钥
+  （`onSessionKey`）时把这个地址记进 `HiCarPhoneRegistry`——这样一台只用过有线的手机，下次无线
+  也能被车机主动拨到，而不是等着人在手机上点。
+- 拨号失败重试一次（2 s）：手机 HiCar 服务刚醒时第一次常被拒，那和"不支持 HiCar"在日志里长得一样。
+
+**仍然要上车才能确定的**：车机主动拨过去时，手机会不会还要人点。鸿蒙对"受信任的车机"通常直接接，
+但这条只有真机能答。日志会给出答案：
+
+```
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — it was already connected when the receiver started, …
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dial the business one next
+```
+
+出现这两行而手机仍要人点 → 说明问题不在"谁先发起"，而在手机不把这条广播认成"已配对的车机"
+（广播地址是随机地址，手机要靠 IRK 才能解回身份地址；这需要 OpenHC 的「补全手机蓝牙配对」那一步，
+在手机蓝牙设置里手动配一次）。**没出现这两行** → 是 profile proxy 取不到（某些 ROM 只对系统应用
+开放），日志会留下 `no phone is connected on the hands-free, media or LE profile yet` 或
+`not dialled (…)` 的原文。
+
+### 7.57 无线三次尝试：两次毫无反应、第三次仍要手点
+
+2026-12-09 那份日志（`hicar-log-20261209-095834.txt`，1.0.2 / 70）里三轮都在同一个进程里：
+
+| 轮 | 现象 | 日志证据 |
+| --- | --- | --- |
+| 1 | 无线点了两次，手机上没有任何反应 | 两次 `advertisement started`；每次都是 `redial: no phone is connected on the hands-free, media or LE profile yet` |
+| 2 | 有线成功，拔插也恢复 | `device detached` → `the port is free` → `car info may be sent — /001/029 is a new insertion` → `car info 91 bytes -> 91`，随后第二个会话（手机地址 192.168.66.54） |
+| 3 | 手机上有弹窗，但要手点 | 同样一句 `no phone is connected…`，紧接着 `HiCar control channel connected (peer F8:3B:7E:3E:DD:06)` |
+
+**关键点：三轮都写了「没有手机连着」，包括手机几秒后就拨进来的第三轮。** 这句话来自
+`HiCarConnectedPhones`，它问的是 HEADSET / A2DP / GATT 三个 profile —— 而一台**只是开着、配过对、
+没在通话也没在放歌**的手机，在这三个 profile 上都是空的。所以这个判断不是「手机不在车里」，
+而是「我看不见它」，却被当成前者用来决定要不要拨。
+
+### 改法：三种证据都可以发起回拨
+
+`HiCarReconnectTrigger` 原来只有一个布尔 `connected`，现在还多一个来源（`Trigger`）：
+
+- `LINK_UP`：`ACTION_ACL_CONNECTED`（原有）。
+- `STARTUP`：回合开始时。**查不到已连设备不再等于放弃**——改拨这台车最近一次完成会话的那台手机
+  （`HiCarPhoneRegistry.latest()`，新增，独立于原来的无序集合）。拨到一台不在跟前的手机只会得到
+  一行 `did not answer`，代价是一行日志。
+- `ADVERTISING`：**自扫描听到 0xFDEE 就拨。** 手机只在自己的 HiCar 在找车时才发这个广播，所以这是
+  「现在就有人想连」最直接的证据。第 1 轮里我们听到它在 20 秒内发了 41 次（rssi −76…−85），
+  却因为上面那句「没有手机连着」什么都没做。
+
+三条都受同一个 20 秒冷却与「必须是本车认识（完成过会话）的手机」约束；不是名单里的地址只记一行
+`is advertising HiCar but this car has never finished a session with it`。
+
+日志现在会先写一行 `redial: this car may dial F8:3B:7E:3E:DD:06`，再写实际走的是哪条证据
+（`dialling … — it is advertising HiCar, so it is looking for a car right now`）。
+
+### 两个防重复的闸门（同一次改动里补的）
+
+主动拨号带来一个新的时间窗：**我们正在拨它的时候，它也在拨我们**。那样同一回合里会有两条控制通道、
+两次 HiChain 打在同一个密钥库上，而手机只认自己那条。所以：
+
+- **已认证的会话在跑就不拨**（`liveKey != null`）。`ACTION_ACL_CONNECTED` 会在会话中途因来电再次触发，
+  一轮重启也可能发生在有线正在传包的时候。
+- **控制通道已经在服务就不交接**：`dial()` 在把 socket 交出去之前再查一次，交出去之后如果手机那条通道
+  先开了，`serve()` 会关掉我们这条并记一行
+  `redial: the phone dialled while this side was dialling it; the phone's channel wins`。
+  手机那条永远赢——它是手机会保留、也是驾驶员正看着的那条。
+
+这条闸门只用于"要不要交接 socket"，**不用于"要不要开始拨"**：一轮刚释放时旧通道还在退出，
+那时判「忙」会把启动新一轮的那次拨号拒掉，而它后面没有任何重试。
+
+### 仍然不知道的
+
+**手机为什么不弹框。** 第 1 轮它在主动找车（自己发了 41 次广播），我们也在广播，两边都"在场"，
+它就是没显示这台车；第 3 轮同样的广播它就显示了。这只能在手机侧看（HiCar 应用的发现逻辑），
+车机拿不到。回拨绕过了这个问题：不依赖它的界面，直接拨它的 `0xFE35`。下一次日志会直接回答
+「回拨能不能代替手点」：
+
+- `redial: dialling … — it is advertising HiCar` 之后紧接 `HiCar control channel connected` → 能。
+- 若紧接 `did not answer (IOException: Service discovery failed)` 或 `read failed, socket might
+  closed` → 手机不接受反向拨号，那就只剩「手机侧手动配对一次」这条路（OpenHC 的做法）。
+
+### 7.58 回拨连上了，但手机上还是要点：发起方要说话，我们没有说
+
+2026-12-10 00:01 那份日志（`hicar-log-20261210-000509.txt`，1.0.3 / 71）第一次让回拨真的连上了：
+
+```
+redial: this car may dial F8:3B:7E:3E:DD:06
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — it is advertising HiCar, so it is looking for a car right now
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dial the business one next
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06)
+HiCar channel closed: IOException
+```
+
+三行之后连接就断了，随后是驾驶员那一次手点换来的正常会话。所以**"手机不接受反向拨号"这个猜想是错的**：
+它接受了 socket。错在这一侧把这条通道当成了手机拨进来的那条——**在这条通道上是车机先说话，而我们在等它说话**。
+
+#### 参考项目怎么做的（GGBondLab/OpenHC 0.3.0）
+
+`NearbySession(link = BLUETOOTH, initiator = true)`，四个动作一个都不能少：
+
+| 步骤 | 参考实现 | 作用 |
+| --- | --- | --- |
+| 1 | `start()`：先发 `TLV15`（connectId，六位十进制文本），再发明文的 `TLV1` 版本请求、`TLV3` 摘要请求（本机 deviceId 文本）、`TLV5` 加密请求 | 声明「这条通道由我发起」，手机据此进入应答方 |
+| 2 | 手机回 `TLV2/4/6` | 握手完成（`seen == SEEN_ALL`） |
+| 3 | `requestAuthChannel(tag)`：消息层命令 3，`通道=2`、`业务=19`、`协议=0`、`tag = 手机设备名` | 请手机**新开**一条 RFCOMM 子通道做 HiChain |
+| 4 | 手机回命令 4（`AuthChannelReady`，带它新开的通道号，通常还带 16 字节 UUID）；车机按通道号连过去（拿不到隐藏接口就按 UUID 查 SDP），**在那条通道上手机先发认证握手** | HiChain 跑在子通道上，之后的 Wi-Fi 协商与手机拨进来时完全相同 |
+
+#### 这一侧原来缺什么
+
+- `HiCarChannelNegotiator` 只会**应答** `TLV1/3/5`，从来不主动发；
+- `adoptOutgoing` 把反向 socket 交给 `serve(control = true)`，与手机拨进来的那条走同一条路，于是第一个动作就是 `read()`；
+- 没有命令 3 的编码，也没有命令 4 的解析，更没有「按通道号连手机」的客户端。
+
+#### 改法（1.0.4 / 72）
+
+- `HiCarChannelNegotiator(initiator = true, authTag = …, connectId = …)`：`opening()` 发上面那两帧；
+  `TLV2/4/6` 也算握手完成；完成后排队一帧命令 3（`takePending()` 交回调用方写出去）；
+  命令 4 解析出 `authChannel` / `authUuid` / `authRefused`，只认回送 tag 相同的那条。
+- `HiCarRfcommChannel.dial`：先按通道号（隐藏 `createInsecureRfcommSocket(int)`），失败或不可用时按
+  UUID 查 SDP；两者都是 insecure，HiCar 不配对。
+- `HiCarController.serveStreams(initiator = …)`：写 `opening()` → 循环里冲 `takePending()` →
+  拿到通道号后在**另一条线程**上连过去，把 socket 交给 `serve(control = false)`（那条通道上手机先说话，
+  与手机拨进来的业务通道一致）。
+- 加密开关按本 build 的既有能力发 `0`：这一侧本来就在应答里回 0，手机每次会话都接受。
+
+新增 `HiCarInitiatorTest` 9 条（开帧内容、两帧顺序、握手完成、命令 3 只发一次、命令 4 解析、
+拒绝与 tag 不匹配、UUID 长度）。单测 424（shared 381 + common 43）。
+
+#### 下一次日志看三行
+
+1. `redial: this car dialled, so it speaks first (connect id, then the version, summary and encryption request)`
+2. `redial: asked the phone to open a channel for authentication`
+3. `redial: the phone opened auth channel N` → `HiCar business channel connected (peer …)` → HiChain
+
+若第 3 行变成 `the phone refused to open an auth channel (status N)`，说明手机只接受自己发起的会话，
+那就回到 OpenHC 的另一条路：手机侧手动配对一次；若 Socket 在 1、2 之后仍立刻关闭，则看手机是否要求
+加密通道（`HiCar protocol stopped: encrypted before authentication` 就是这一条）。
+
+### 7.59 上车前把整条接收链路重读一遍（1.0.6 / 74）
+
+12-10 的复查修的是反向拨号，但只修了那一条。这一轮从"什么都没有"这一侧重新读了一遍全部接收路径，
+方法是前面 7.58 定的那四条，外加一条新的：**凡是"没发生"被写成"是假的"都算缺陷**。
+查出九处，全部是"在车里会安静失败"的类型，没有一处影响已经在跑的主链路。
+
+| # | 位置 | 原来会发生什么 | 现在 |
+| --- | --- | --- | --- |
+| 1 | `HiCarController.startWireless` | 每轮 `probe = HiCarAdvertisementProbe(…)` 直接覆盖，旧扫描器只在 teardown 关。重启一轮就多一个 ScanCallback，各有自己的"已上报"集合——同一台广播中的手机每轮被拨一次，收音机永不空闲 | 覆盖前先 `probe?.close()` |
+| 2 | `HiCarController.adoptOutgoing` | `dial()` 检查完 `busy`/`channelOpen` 到交接之间，手机可以拨进来；两条控制通道同时被服务 | 已有控制通道时拒绝反向 socket（并记一行） |
+| 3 | `HiCarNegotiator.readAuthChannel` | 命令 4 回 `status=0` 但通道号不在 1–30 时**完全静默**（OpenHC 记为拒绝） | 单独一行，带通道号；且**不锁死**，第二次回可用的仍会拨 |
+| 4 | `HiCarNegotiator.parameter` | 手机在 tag 6 回 1（要求加密）时只置一个位，唯一痕迹是下一帧的 `encrypted before authentication` | 记 `peerFraming`，并在此之前说清"手机要加密帧，本 build 只读明文" |
+| 5 | `HiCarAccessPoints.open` | 频段 `null` 与"频段错"同一条路径 → 日志说"不是可接受的 5 GHz 信道"、界面说 `hotspot band`；实际是"这个后端没报频段" | `null` 单独一行，且不置 `bandRefused` |
+| 6 | `HiCarAutoReconnect.attempt` | 启动拨号与同期的广播触发各自读 `lastAttemptMillis` 再写，无锁 → 两个都能过冷却，对同一台手机开两条通道 | 判定与记录合并进一个同步块 |
+| 7 | `HiCarRfcommChannel.dial` | `connect()` 只捕 `IOException`；厂家的 `SecurityException` / 适配器已关的 `IllegalStateException` 直接逃出，socket 泄漏、线程死掉 | 两条路都捕 `RuntimeException`、关掉 socket、记类名；成功口号从"手机接受了"改成"按通道号连上了" |
+| 8 | `HiCarAutoReconnect.dial` | 重试前的 `Thread.sleep` 抛 `InterruptedException` 无人接，拨号线程静默结束 | 捕获、恢复中断位、记一行 |
+| 9 | `HiCarPhoneRegistry` | 用 `StringSet` 存"已知手机"，而 `StringSet` 无序；淘汰时说"丢最老的"，实际丢任意一台——可能刚用过的那台 | 改存有序列表（最新的在末尾），旧 `StringSet` 仍读，升级不丢手机 |
+
+另外两处措辞：`dial()` 交接失败原来写 `answered after the round ended`，而失败也可能是"手机先拨进来了"，
+现在只陈述"通道没被采用"；`sniff()` 新建扫描器前先关掉上一次跑完的实例。
+
+#### 这一轮**没有**改的两处，以及为什么
+
+- **导航播报标志没有上界**（`docs/HICAR_EVIDENCE_AUDIT.md` 4.1）。丢一帧 `HICAR_STOP`，音乐 lane 会
+  一直留在导航声道。加超时会把"无限"变成"有界"，但也会硬切超长播报——用一次误判换另一次，
+  该给多少得上车听过再定。它不是连接阻塞项。
+- **要不要接受"未验证的 5 GHz"**仍需产品决定：手机能不能加入是唯一验证，代码给不出答案。
+
+#### 下一轮日志新增的四行（只在这几种情况下出现）
+
+1. `redial: the phone answered with encrypted frames (tag 6 = 1); this build only reads plaintext…`
+   —— 那就说明必须实现 nearby 帧加密，否则反向拨号这条路永远走不通（OpenHC 是发起方 + 加密开）。
+2. `redial: the phone answered the auth-channel request but it cannot be used (it accepted, but named RFCOMM channel N, outside 1..30)`
+   —— 手机答应了却给了一个不可用的号，比"拒绝"更奇怪，值得单独看。
+3. `redial: the phone dialled in while this side was dialling it; closed the reverse channel`
+   —— 两条路同时成功，以手机的为准，这是预期行为。
+4. `HiCar access point: local-only hotspot did not report a frequency; closed it`
+   —— 这台 ROM 读不到实时频段，无线后备在它上面不可能成功；要看的是 Wi-Fi Direct 那一行。
+
+### 7.60 实车：反向拨号走通了，全程零手点（1.0.6 / 74，2026-12-10 04:02）
+
+`hicar-log-20261210-040631.txt`。从启动到画面出声，手机上**一次都没点**：
+
+```
+redial: this car may dial F8:3B:7E:3E:DD:06
+redial: no phone shows as connected (that is normal — a bonded phone on no profile looks the same), so the last known one is tried blind
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — this car has finished a session with it before
+redial: C0:DA:5E:61:C0:FF is advertising HiCar, but this car has never finished a session with it, so it is not dialled; it has to dial once
+redial: F8:3B:7E:3E:DD:06 is not dialled (redialled 0s ago)
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; this side speaks first there, then asks for a channel to authenticate on
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06)
+redial: this car dialled, so it speaks first (connect id, then the version, summary and encryption request)
+redial: asked the phone to open a channel for authentication
+redial: the phone opened auth channel 8; its service record is 0000fe36-0000-1000-8000-00805f9b34fb
+redial: auth channel 8 connected by number
+HiCar business channel connected (peer F8:3B:7E:3E:DD:06)
+```
+
+7.58 里那三行"下一次看什么"全部按顺序出现，`operationCode` 之后的 HiChain 与手机拨进来时完全一致
+（16 字节会话密钥、`END_SUCCESS`）。随后：
+
+- 5 GHz：`Wi-Fi P2P ready mode=BAND_5_GHZ band=5 GHz channel=48 frequencyMHz=5240 verified=true`，
+  BSSID `9a:bb:1e:f0:95:2d`，手机 `192.168.49.2`。
+- 会话 3.5 分钟：`HiSight: 4320 H.264 access unit(s), 6 dropped`；画面 `1920×944`
+  （`offered 800×480`，窗口跟着实际画面走）。
+- 音频 **10000 包 0 丢 0 重复**，两条流 `[1000, 1008]`：音乐 lane 1008、导航 lane 1000 = `声道 14`，
+  分流消息 `module 4 type 14 ... usage 12 (navigation)` 与 `nav focus: guidance is talking (com.amap.hmapp)` 一致。
+- 触摸双向：`touch: down/up … of 1920x944 sent=true` + `UIBC: N encrypted input event(s) sent`。
+- 两次 `HiCar channel closed: IOException` 都是手机拿到 Wi-Fi 后主动放掉 RFCOMM，日志给的是
+  `the round stays up (DMSDP and video are independent of RFCOMM)`，画面与声音未受影响。
+
+#### 这次日志否定掉的一条假设（写在这里，因为注释和本文档都还照旧写着它）
+
+原来的注释是"手机**只在** HiCar 应用找车时才广播 0xFDEE"。这份日志里，**正在连接的这台手机**
+在同一段 20 秒自扫描窗口内被听到 13 次（`F8:3B:7E:3E:DD:06 x13 rssi=-70 name='anye的Mate 80 Pro Max'`），
+而窗口覆盖了拨号、握手和会话最初十几秒。所以广播只能证明"这台手机的 HiCar 服务开着"，
+**不能**区分"在等车"和"已经连上"。
+
+行为不用改：`attempt()` 里 `busy()` 会挡住会话中的拨号，`reported` 集合挡同一轮内的重复。
+改的是六处注释和一句日志理由（`it is advertising HiCar, so it is looking for a car right now`
+→ `its HiCar service is up and advertising`）。这是同一形状第五次：**一句读起来合理的因果，被当成观测**。
+
+#### 一个对照用的观察
+
+手机端发出的 0xFDEE 载荷与车机端完全是两种东西：
+
+```
+车机（我们的 beacon，11 字节）：01 01 01 03 00 04 0a 04 04 10 14
+手机（Mate 80 Pro Max，19 字节）：06 05 a8 78 33 00 00 04 00 00 11 0e a5 d8 d0 09 d7 dd 85 e0
+```
+
+所以 `HiCar self-scan` 把手机判成"other advertiser, none carrying our payload"是**正确**的，不是漏判。
+将来拿真车机做对照时，要比较的是车机侧那一种格式，不是手机侧这种。
+
+#### 仍然没有验证的
+
+- 命令 4 回 `status≠0`（`the phone refused to open an auth channel (status N)`）——这次是 0。
+- 手机要求加密（`tag 6 = 1`）——这次是 0，明文通道双向可用。
+- 1.0.6 下连续拔插数据线（1.0.3 验过，之后代码没动，但没在这份日志里出现）。
+- 输出音量与随速增益的听感（日志只有 `-6.0 dB` 的档位记录，没有主观结果）。

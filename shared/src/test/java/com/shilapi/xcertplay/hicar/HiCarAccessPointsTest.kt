@@ -37,7 +37,7 @@ class HiCarAccessPointsTest {
         }
     }
 
-    private fun accepted() = { frequency: Int? -> frequency != null && HiCarNetworkOffer.frequencyMask(frequency) != 0 }
+    private fun accepted() = { frequency: Int -> HiCarNetworkOffer.frequencyMask(frequency) != 0 }
 
     @Test
     fun theFirstBackendThatStartsOnAnAcceptedChannelWins() {
@@ -91,9 +91,11 @@ class HiCarAccessPointsTest {
         assertEquals(3, outcome.reasons.size)
         assertTrue(outcome.reasons[0], outcome.reasons[0].contains("unavailable"))
         assertTrue(outcome.reasons[1], outcome.reasons[1].contains("radio busy"))
-        assertTrue(outcome.reasons[2], outcome.reasons[2].contains("unknown MHz"))
-        // Something did start, so the caller can say "wrong band" instead of "no access point at all".
-        assertTrue(outcome.bandRefused)
+        assertTrue(outcome.reasons[2], outcome.reasons[2].contains("did not report the frequency"))
+        // A backend that never said which band it used is not evidence of a wrong band: only the
+        // one that reported 2412 MHz is, and that is a different test. Claiming "wrong band" here
+        // would send the reader to channel selection instead of at the missing report.
+        assertFalse(outcome.bandRefused)
     }
 
     @Test
