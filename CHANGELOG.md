@@ -1,8 +1,8 @@
-# Unreleased — the 2026-12-10 review (1.0.6)
+# 1.1.0 — 2026-12-10
 
-On `fix/cable-replug-and-wireless-redial`, not in `main` yet. This is a read of the whole receive
-path after the reverse-dial work landed, looking for the same shape the last three bugs had: a place
-where nothing happening was read as something being false.
+Both lines of work below are merged into `main` and released as 1.1.0. This section is a read of the
+whole receive path after the reverse-dial work landed, looking for the same shape the last three bugs
+had: a place where nothing happening was read as something being false.
 
 - **Every round left a BLE scanner behind.** `startWireless` assigned `probe = HiCarAdvertisementProbe(…)`
   without closing the previous one, and only the teardown path closed it. A round that restarted — the
@@ -52,7 +52,8 @@ where nothing happening was read as something being false.
   no order, so the phone evicted at the limit was arbitrary — possibly the one just used. The order is
   now stored as a list (newest last), with the old set still read so an update keeps its phones.
 
-435 unit tests (shared 392, common 43). Version 1.0.6 / 74.
+435 unit tests (shared 392, common 43). Built as 1.0.6 / 74 on the branch; the merge adds no code
+and ships as 1.1.0 / 75.
 
 **Verified on the car** (2026-12-10 04:02, `hicar-log-20261210-040631.txt`): the reverse dial
 completed end to end with nobody touching the phone — `speaks first` → `asked the phone to open a
@@ -63,9 +64,9 @@ phone also advertises `0xFDEE` while already connected, so the advertisement say
 up", not "waiting for a car". Only comments and one log reason changed; `busy` already gated the
 dial. See `docs/HICAR_MIGRATION.md` 7.60.
 
-# Unreleased — the 2026-12-09 session's three findings
+# 1.0.1 – 1.0.3 — the 2026-12-09 session's three findings
 
-On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.
+On `fix/cable-replug-and-wireless-redial` (1.0.3), merged into `main` as 1.1.0.
 
 - **Music came out of the guidance speaker once, after a re-plug.** The 2026-12-09 log has the
   sequence in full: `nav focus: guidance is talking` → `audio: guidance is talking; the music lane
@@ -97,7 +98,7 @@ On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.
 
 
 On the branches `fix/audio-drop-and-first-prompt` (1.0.1) and
-`fix/cable-replug-and-wireless-redial` (1.0.2), not in `main` yet.
+`fix/cable-replug-and-wireless-redial` (1.0.2), both merged into `main` as 1.1.0.
 
 - **Re-plugging the cable did nothing until the app was killed.** The 2026-12-08 report: the cable
   works, it is pulled out, it is plugged back in, and the receiver sits there. Three separate
