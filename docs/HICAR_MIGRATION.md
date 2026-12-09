@@ -3142,3 +3142,60 @@ redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dia
 - `redial: dialling … — it is advertising HiCar` 之后紧接 `HiCar control channel connected` → 能。
 - 若紧接 `did not answer (IOException: Service discovery failed)` 或 `read failed, socket might
   closed` → 手机不接受反向拨号，那就只剩「手机侧手动配对一次」这条路（OpenHC 的做法）。
+
+### 7.58 回拨连上了，但手机上还是要点：发起方要说话，我们没有说
+
+2026-12-10 00:01 那份日志（`hicar-log-20261210-000509.txt`，1.0.3 / 71）第一次让回拨真的连上了：
+
+```
+redial: this car may dial F8:3B:7E:3E:DD:06
+redial: dialling F8:3B:7E:3E:DD:06 on 0xFE35 — it is advertising HiCar, so it is looking for a car right now
+redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dial the business one next
+HiCar control channel connected (peer F8:3B:7E:3E:DD:06)
+HiCar channel closed: IOException
+```
+
+三行之后连接就断了，随后是驾驶员那一次手点换来的正常会话。所以**"手机不接受反向拨号"这个猜想是错的**：
+它接受了 socket。错在这一侧把这条通道当成了手机拨进来的那条——**在这条通道上是车机先说话，而我们在等它说话**。
+
+#### 参考项目怎么做的（GGBondLab/OpenHC 0.3.0）
+
+`NearbySession(link = BLUETOOTH, initiator = true)`，四个动作一个都不能少：
+
+| 步骤 | 参考实现 | 作用 |
+| --- | --- | --- |
+| 1 | `start()`：先发 `TLV15`（connectId，六位十进制文本），再发明文的 `TLV1` 版本请求、`TLV3` 摘要请求（本机 deviceId 文本）、`TLV5` 加密请求 | 声明「这条通道由我发起」，手机据此进入应答方 |
+| 2 | 手机回 `TLV2/4/6` | 握手完成（`seen == SEEN_ALL`） |
+| 3 | `requestAuthChannel(tag)`：消息层命令 3，`通道=2`、`业务=19`、`协议=0`、`tag = 手机设备名` | 请手机**新开**一条 RFCOMM 子通道做 HiChain |
+| 4 | 手机回命令 4（`AuthChannelReady`，带它新开的通道号，通常还带 16 字节 UUID）；车机按通道号连过去（拿不到隐藏接口就按 UUID 查 SDP），**在那条通道上手机先发认证握手** | HiChain 跑在子通道上，之后的 Wi-Fi 协商与手机拨进来时完全相同 |
+
+#### 这一侧原来缺什么
+
+- `HiCarChannelNegotiator` 只会**应答** `TLV1/3/5`，从来不主动发；
+- `adoptOutgoing` 把反向 socket 交给 `serve(control = true)`，与手机拨进来的那条走同一条路，于是第一个动作就是 `read()`；
+- 没有命令 3 的编码，也没有命令 4 的解析，更没有「按通道号连手机」的客户端。
+
+#### 改法（1.0.4 / 72）
+
+- `HiCarChannelNegotiator(initiator = true, authTag = …, connectId = …)`：`opening()` 发上面那两帧；
+  `TLV2/4/6` 也算握手完成；完成后排队一帧命令 3（`takePending()` 交回调用方写出去）；
+  命令 4 解析出 `authChannel` / `authUuid` / `authRefused`，只认回送 tag 相同的那条。
+- `HiCarRfcommChannel.dial`：先按通道号（隐藏 `createInsecureRfcommSocket(int)`），失败或不可用时按
+  UUID 查 SDP；两者都是 insecure，HiCar 不配对。
+- `HiCarController.serveStreams(initiator = …)`：写 `opening()` → 循环里冲 `takePending()` →
+  拿到通道号后在**另一条线程**上连过去，把 socket 交给 `serve(control = false)`（那条通道上手机先说话，
+  与手机拨进来的业务通道一致）。
+- 加密开关按本 build 的既有能力发 `0`：这一侧本来就在应答里回 0，手机每次会话都接受。
+
+新增 `HiCarInitiatorTest` 9 条（开帧内容、两帧顺序、握手完成、命令 3 只发一次、命令 4 解析、
+拒绝与 tag 不匹配、UUID 长度）。单测 424（shared 381 + common 43）。
+
+#### 下一次日志看三行
+
+1. `redial: this car dialled, so it speaks first (connect id, then the version, summary and encryption request)`
+2. `redial: asked the phone to open a channel for authentication`
+3. `redial: the phone opened auth channel N` → `HiCar business channel connected (peer …)` → HiChain
+
+若第 3 行变成 `the phone refused to open an auth channel (status N)`，说明手机只接受自己发起的会话，
+那就回到 OpenHC 的另一条路：手机侧手动配对一次；若 Socket 在 1、2 之后仍立刻关闭，则看手机是否要求
+加密通道（`HiCar protocol stopped: encrypted before authentication` 就是这一条）。

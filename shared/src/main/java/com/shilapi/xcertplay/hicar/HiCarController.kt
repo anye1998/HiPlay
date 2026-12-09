@@ -937,7 +937,7 @@ class HiCarController(
         connections.incrementAndGet()
         reverseSocket = socket
         return try {
-            accept.execute { serve(socket, control = true, round) }
+            accept.execute { serve(socket, control = true, round, initiator = true) }
             true
         } catch (rejected: java.util.concurrent.RejectedExecutionException) {
             sockets.remove(socket)
@@ -2037,11 +2037,18 @@ class HiCarController(
         }
     }
 
-    private fun serve(socket: android.bluetooth.BluetoothSocket, control: Boolean, round: Int) {
+    private fun serve(
+        socket: android.bluetooth.BluetoothSocket,
+        control: Boolean,
+        round: Int,
+        /** True when this car dialled the phone: the car speaks first and asks for the auth channel. */
+        initiator: Boolean = false,
+    ) {
         // The peer address makes a connection attempt identifiable in a report: a phone that dials is
         // the first hard evidence the discovery stage worked, and which phone it was matters when the
         // car is bonded to more than one.
         val peer = runCatching { socket.remoteDevice?.address }.getOrNull() ?: "unknown"
+        val device = runCatching { socket.remoteDevice }.getOrNull()
         if (control) {
             // The phone dialling while this side is dialling it: one of the two has to go, and it is
             // not the phone's — it is the channel the phone will keep and the one the driver is
@@ -2055,7 +2062,16 @@ class HiCarController(
             controlChannels.incrementAndGet()
         }
         try {
-            serveStreams(socket.inputStream, socket.outputStream, peer, control, round, cable = false)
+            serveStreams(
+                socket.inputStream,
+                socket.outputStream,
+                peer,
+                control,
+                round,
+                cable = false,
+                initiator = initiator,
+                device = device,
+            )
         } catch (failure: IOException) {
             onLog("HiCar channel closed: ${failure.javaClass.simpleName}")
         } finally {
@@ -2063,6 +2079,58 @@ class HiCarController(
             sockets.remove(socket)
             if (socket === reverseSocket) reverseSocket = null
             if (control) controlChannels.decrementAndGet()
+        }
+    }
+
+    /**
+     * The business tag the phone echoes back in its command 4.
+     *
+     * The reference receiver sends the phone's own device name here, so this follows it instead of
+     * inventing a label: a phone that shows the channel's name shows its own. When the name cannot
+     * be read this side falls back to its own, which is still non-empty — the phone only echoes it.
+     */
+    private fun businessTag(device: android.bluetooth.BluetoothDevice?): ByteArray =
+        (runCatching { device?.name }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: config.deviceName)
+            .toByteArray(Charsets.UTF_8)
+
+    /**
+     * Dials the channel the phone named for authentication, then serves it as the business channel.
+     *
+     * Runs off the control thread: the connect takes seconds and the control channel still owes the
+     * phone its answers. On that channel the **phone** sends its identity first, which is why it is
+     * served exactly like a channel the phone dialled.
+     */
+    private fun dialAuthChannel(
+        device: android.bluetooth.BluetoothDevice?,
+        channel: Int,
+        uuid: ByteArray?,
+        round: Int,
+    ) {
+        if (device == null) {
+            onLog("redial: the phone named auth channel $channel, but its device object is gone")
+            return
+        }
+        if (!running.get() || generation != round) {
+            onLog("redial: auth channel $channel belongs to a round that has ended; not dialled")
+            return
+        }
+        val socket = try {
+            HiCarRfcommChannel.dial(device, channel, uuid, onLog)
+        } catch (failure: IOException) {
+            onLog(
+                "redial: auth channel $channel could not be opened " +
+                    "(${failure.javaClass.simpleName}: ${failure.message})",
+            )
+            return
+        }
+        sockets.add(socket)
+        connections.incrementAndGet()
+        try {
+            accept.execute { serve(socket, control = false, round) }
+        } catch (rejected: java.util.concurrent.RejectedExecutionException) {
+            sockets.remove(socket)
+            closeQuietly(socket)
+            onLog("redial: the round ended before the auth channel could be served")
         }
     }
 
@@ -2081,13 +2149,30 @@ class HiCarController(
         control: Boolean,
         round: Int,
         cable: Boolean,
+        /** True when this car dialled the phone, so the phone waits for the car to speak first. */
+        initiator: Boolean = false,
+        device: android.bluetooth.BluetoothDevice? = null,
     ) {
         onLog("HiCar ${if (control) "control" else "business"} channel connected (peer $peer)")
         if (!control) report(HiCarStatus.Authenticating)
         val negotiator = HiCarChannelNegotiator(
             summary = config.localIdentity.toByteArray(Charsets.US_ASCII),
             businessChannel = { services?.businessChannel ?: 0 },
+            initiator = initiator,
+            authTag = if (initiator) businessTag(device) else ByteArray(0),
         )
+        if (initiator) {
+            // The phone accepted a socket it did not dial and will not speak on it: on 2026-12-10 it
+            // closed the channel within milliseconds while this side waited for a first frame. The
+            // car is the initiator here and has to open the conversation (GGBondLab/OpenHC,
+            // `NearbySession(initiator = true)`).
+            output.write(negotiator.opening())
+            output.flush()
+            onLog(
+                "redial: this car dialled, so it speaks first (connect id, then the version, " +
+                    "summary and encryption request)",
+            )
+        }
         val authenticator: HiCarAuthenticator = if (HiChainNative.available && config.pin.length == 6) {
             HiChainAuthenticator(
                 storeDirectory = appContext.getDir("hicar-huks", Context.MODE_PRIVATE),
@@ -2115,6 +2200,10 @@ class HiCarController(
         )
         var session: HiCarControlSession? = null
         var announced = false
+        // Reverse direction only: the phone names a channel for authentication once, and this side
+        // dials it once. Both flags exist so a repeated answer neither dials twice nor fills the log.
+        var authDialed = false
+        var authRefusalLogged = false
         val decoder = HiCarFrameDecoder()
         try {
             val buffer = ByteArray(4096)
@@ -2228,6 +2317,43 @@ class HiCarController(
                     for (command in queued) {
                         output.write(command)
                         output.flush()
+                    }
+                    // Reverse direction: once the three parameters are answered, this side asks the
+                    // phone for an authentication channel. The request is a frame like any other, so
+                    // it goes out on the same socket the answer came in on.
+                    val authFrames = negotiator.takePending()
+                    for (command in authFrames) {
+                        output.write(command)
+                        output.flush()
+                    }
+                    if (initiator && !authDialed && authFrames.isNotEmpty()) {
+                        onLog("redial: asked the phone to open a channel for authentication")
+                    }
+                    if (initiator && !authDialed) {
+                        val named = negotiator.authChannel
+                        val refused = negotiator.authRefused
+                        if (named != null) {
+                            authDialed = true
+                            val uuid = negotiator.authUuid?.let { HiCarRfcommChannel.uuidOf(it) }
+                            onLog(
+                                "redial: the phone opened auth channel $named" +
+                                    (uuid?.let { "; its service record is $it" } ?: ""),
+                            )
+                            // Off this thread: connecting takes seconds and this thread still owes
+                            // the phone its keepalives.
+                            runCatching {
+                                accept.execute { dialAuthChannel(device, named, negotiator.authUuid, round) }
+                            }.onFailure {
+                                onLog("redial: could not queue the auth dial (${it.javaClass.simpleName})")
+                            }
+                        } else if (refused != null && !authRefusalLogged) {
+                            authRefusalLogged = true
+                            authDialed = true
+                            onLog(
+                                "redial: the phone refused to open an auth channel (status $refused); " +
+                                    "the phone has to dial in for this session",
+                            )
+                        }
                     }
                     onLog(
                         "HiCar control frame kind=${frame.kind}, ${frame.payload.size} bytes, " +

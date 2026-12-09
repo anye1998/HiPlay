@@ -61,7 +61,7 @@ internal class HiCarCableControl(
      */
     private val onPhoneAddress: (String) -> Unit = {},
 ) {
-    private val negotiator = HiCarChannelNegotiator(deviceId) { 0 }
+    private val negotiator = HiCarChannelNegotiator(summary = deviceId, businessChannel = { 0 })
     private val decoder = HiCarFrameDecoder()
     private val lock = Any()
 

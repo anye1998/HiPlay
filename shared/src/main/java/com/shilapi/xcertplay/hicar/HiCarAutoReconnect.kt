@@ -312,7 +312,10 @@ internal class HiCarAutoReconnect(
                 onLog("redial: $address answered after the round ended; closed it")
                 return
             }
-            onLog("redial: $address connected on the control channel; the phone should dial the business one next")
+            onLog(
+                "redial: $address connected on the control channel; this side speaks first there, " +
+                    "then asks for a channel to authenticate on",
+            )
             return
         }
     }
