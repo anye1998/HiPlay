@@ -78,6 +78,11 @@ internal class HiCarAudioReceiver(
 
     init {
         socket.soTimeout = RECEIVE_TIMEOUT_MILLIS
+        // The router sees every piece of evidence (bus 0 or 8 packets, split focus messages, the
+        // multi-bus policy); the sink only needs the verdict, so it asks instead of keeping a copy.
+        // A copy is what let the two disagree on 2026-12-09: the stream had already proven the split
+        // while the sink still believed guidance was mixed into the music.
+        sink.splitEvidence = { media.router.splitting }
         Thread({ receive() }, "hicar-audio-udp").also {
             it.isDaemon = true
             it.start()

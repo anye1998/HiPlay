@@ -61,9 +61,8 @@ internal class HiCarAutoReconnect(
             attempt(
                 device = device,
                 address = address,
-                connected = appeared,
+                trigger = if (appeared) HiCarReconnectTrigger.Trigger.LINK_UP else HiCarReconnectTrigger.Trigger.LINK_GONE,
                 known = HiCarPhoneRegistry.known(appContext),
-                origin = if (appeared) "its Bluetooth link just came up" else "its link just went away",
                 quiet = !appeared,
             )
         }
@@ -79,6 +78,12 @@ internal class HiCarAutoReconnect(
      * session only starting after it. This is the missing half of the same idea: ask the system which
      * phones are connected now, and dial the ones this car already knows.
      *
+     * Asking is not enough on its own. On 2026-12-09 the answer was "nothing connected" on all three
+     * attempts — including the one where the phone dialled in seconds later — because a phone that is
+     * simply switched on and bonded is on no profile at all. So when the profiles have nothing, the
+     * phone this car last finished a session with is dialled blind: it is the phone the driver just
+     * got out of, and a refused connect costs nothing but a log line.
+     *
      * Runs off the caller's thread: a profile proxy is asynchronous and must not block a start.
      */
     fun dialKnownNow() {
@@ -92,33 +97,82 @@ internal class HiCarAutoReconnect(
             onLog("redial: ${known.size} known phone(s), but dialling them is switched off")
             return
         }
+        onLog("redial: this car may dial ${known.joinToString(", ")}")
         Thread({
             val connected = runCatching { HiCarConnectedPhones.addresses(appContext) }
                 .getOrDefault(emptySet())
-            if (connected.isEmpty()) {
+                .filter { it.uppercase() in known }
+            if (connected.isNotEmpty()) {
+                val adapter = adapter() ?: return@Thread
+                for (address in connected) {
+                    if (closed || !running()) return@Thread
+                    val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: continue
+                    attempt(
+                        device = device,
+                        address = address,
+                        trigger = HiCarReconnectTrigger.Trigger.STARTUP,
+                        known = known,
+                        quiet = false,
+                    )
+                }
+                return@Thread
+            }
+            val latest = HiCarPhoneRegistry.latest(appContext) ?: run {
                 onLog(
-                    "redial: no phone is connected on the hands-free, media or LE profile yet; its " +
-                        "Bluetooth link is what will bring it in",
+                    "redial: no phone is connected on the hands-free, media or LE profile yet, and " +
+                        "this car has not recorded which phone it talked to last; the phone has to dial",
                 )
                 return@Thread
             }
-            val adapter = runCatching {
-                appContext.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
-            }.getOrNull() ?: return@Thread
-            for (address in connected) {
-                if (closed || !running()) return@Thread
-                val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: continue
-                attempt(
-                    device = device,
-                    address = address,
-                    connected = true,
-                    known = known,
-                    origin = "it was already connected when the receiver started",
-                    quiet = false,
-                )
-            }
+            onLog(
+                "redial: no phone shows as connected (that is normal — a bonded phone on no profile " +
+                    "looks the same), so the last known one is tried blind",
+            )
+            val adapter = adapter() ?: return@Thread
+            val device = runCatching { adapter.getRemoteDevice(latest) }.getOrNull() ?: return@Thread
+            attempt(
+                device = device,
+                address = latest,
+                trigger = HiCarReconnectTrigger.Trigger.STARTUP,
+                known = known,
+                quiet = false,
+            )
         }, "hicar-redial-start").apply { isDaemon = true }.start()
     }
+
+    /**
+     * Dials a known phone that is advertising HiCar at this moment.
+     *
+     * Only the phone advertises the service while its HiCar app is looking for a car, so this is the
+     * one signal that answers "the driver wants to connect now". It is also the case with no other
+     * answer: on 2026-12-09 the phone advertised 41 times in 20 s and still put nothing on screen,
+     * because what it shows is its own decision, not ours.
+     */
+    fun dialAdvertising(address: String) {
+        if (closed || !running()) return
+        val normalised = address.trim().uppercase()
+        val known = HiCarPhoneRegistry.known(appContext)
+        if (normalised !in known) {
+            onLog("redial: $normalised is advertising HiCar but this car has never finished a session with it")
+            return
+        }
+        if (!HiCarReconnectSettings.enabled(appContext)) return
+        Thread({
+            val adapter = adapter() ?: return@Thread
+            val device = runCatching { adapter.getRemoteDevice(normalised) }.getOrNull() ?: return@Thread
+            attempt(
+                device = device,
+                address = normalised,
+                trigger = HiCarReconnectTrigger.Trigger.ADVERTISING,
+                known = known,
+                quiet = false,
+            )
+        }, "hicar-redial-advert").apply { isDaemon = true }.start()
+    }
+
+    private fun adapter() = runCatching {
+        appContext.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+    }.getOrNull()
 
     /**
      * Applies [HiCarReconnectTrigger]'s rules and dials when they allow it.
@@ -129,13 +183,12 @@ internal class HiCarAutoReconnect(
     private fun attempt(
         device: BluetoothDevice,
         address: String,
-        connected: Boolean,
+        trigger: HiCarReconnectTrigger.Trigger,
         known: Set<String>,
-        origin: String,
         quiet: Boolean,
     ) {
         val verdict = HiCarReconnectTrigger.decide(
-            connected = connected,
+            trigger = trigger,
             address = address,
             known = known,
             running = running(),
@@ -148,7 +201,7 @@ internal class HiCarAutoReconnect(
             return
         }
         lastAttemptMillis = SystemClock.elapsedRealtime()
-        onLog("redial: dialling $address on 0xFE35 — $origin, and ${verdict.reason}")
+        onLog("redial: dialling $address on 0xFE35 — ${verdict.reason}")
         Thread({ dial(device, address) }, "hicar-redial").apply { isDaemon = true }.start()
     }
 

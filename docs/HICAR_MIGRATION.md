@@ -3083,3 +3083,47 @@ redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dia
 在手机蓝牙设置里手动配一次）。**没出现这两行** → 是 profile proxy 取不到（某些 ROM 只对系统应用
 开放），日志会留下 `no phone is connected on the hands-free, media or LE profile yet` 或
 `not dialled (…)` 的原文。
+
+### 7.57 无线三次尝试：两次毫无反应、第三次仍要手点
+
+2026-12-09 那份日志（`hicar-log-20261209-095834.txt`，1.0.2 / 70）里三轮都在同一个进程里：
+
+| 轮 | 现象 | 日志证据 |
+| --- | --- | --- |
+| 1 | 无线点了两次，手机上没有任何反应 | 两次 `advertisement started`；每次都是 `redial: no phone is connected on the hands-free, media or LE profile yet` |
+| 2 | 有线成功，拔插也恢复 | `device detached` → `the port is free` → `car info may be sent — /001/029 is a new insertion` → `car info 91 bytes -> 91`，随后第二个会话（手机地址 192.168.66.54） |
+| 3 | 手机上有弹窗，但要手点 | 同样一句 `no phone is connected…`，紧接着 `HiCar control channel connected (peer F8:3B:7E:3E:DD:06)` |
+
+**关键点：三轮都写了「没有手机连着」，包括手机几秒后就拨进来的第三轮。** 这句话来自
+`HiCarConnectedPhones`，它问的是 HEADSET / A2DP / GATT 三个 profile —— 而一台**只是开着、配过对、
+没在通话也没在放歌**的手机，在这三个 profile 上都是空的。所以这个判断不是「手机不在车里」，
+而是「我看不见它」，却被当成前者用来决定要不要拨。
+
+### 改法：三种证据都可以发起回拨
+
+`HiCarReconnectTrigger` 原来只有一个布尔 `connected`，现在还多一个来源（`Trigger`）：
+
+- `LINK_UP`：`ACTION_ACL_CONNECTED`（原有）。
+- `STARTUP`：回合开始时。**查不到已连设备不再等于放弃**——改拨这台车最近一次完成会话的那台手机
+  （`HiCarPhoneRegistry.latest()`，新增，独立于原来的无序集合）。拨到一台不在跟前的手机只会得到
+  一行 `did not answer`，代价是一行日志。
+- `ADVERTISING`：**自扫描听到 0xFDEE 就拨。** 手机只在自己的 HiCar 在找车时才发这个广播，所以这是
+  「现在就有人想连」最直接的证据。第 1 轮里我们听到它在 20 秒内发了 41 次（rssi −76…−85），
+  却因为上面那句「没有手机连着」什么都没做。
+
+三条都受同一个 20 秒冷却与「必须是本车认识（完成过会话）的手机」约束；不是名单里的地址只记一行
+`is advertising HiCar but this car has never finished a session with it`。
+
+日志现在会先写一行 `redial: this car may dial F8:3B:7E:3E:DD:06`，再写实际走的是哪条证据
+（`dialling … — it is advertising HiCar, so it is looking for a car right now`）。
+
+### 仍然不知道的
+
+**手机为什么不弹框。** 第 1 轮它在主动找车（自己发了 41 次广播），我们也在广播，两边都"在场"，
+它就是没显示这台车；第 3 轮同样的广播它就显示了。这只能在手机侧看（HiCar 应用的发现逻辑），
+车机拿不到。回拨绕过了这个问题：不依赖它的界面，直接拨它的 `0xFE35`。下一次日志会直接回答
+「回拨能不能代替手点」：
+
+- `redial: dialling … — it is advertising HiCar` 之后紧接 `HiCar control channel connected` → 能。
+- 若紧接 `did not answer (IOException: Service discovery failed)` 或 `read failed, socket might
+  closed` → 手机不接受反向拨号，那就只剩「手机侧手动配对一次」这条路（OpenHC 的做法）。

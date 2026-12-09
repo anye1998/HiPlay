@@ -139,6 +139,18 @@ internal class HiCarAudioSink(
      */
     @Volatile var splitAudio: Boolean = false
 
+    /**
+     * The router's own answer to the same question, wired in by the session.
+     *
+     * [splitAudio] is only ever set from a focus message, and that is not the only evidence: a packet
+     * numbered on bus 0 or bus 8 proves the same thing, and it usually arrives first. Keeping a copy
+     * here meant the two could disagree, and on 2026-12-09 they did — the stream had already proven
+     * the split, this side still believed the phone mixed guidance into the music, and the first
+     * prompt of a re-plugged session moved the music onto the navigation channel for a quarter of a
+     * second. Reading the router directly removes the copy, so there is nothing left to disagree.
+     */
+    @Volatile var splitEvidence: () -> Boolean = { false }
+
     /** True when the platform has an AAC decoder; without one, the speaker stays unannounced. */
     val ready: Boolean
 
@@ -226,9 +238,9 @@ internal class HiCarAudioSink(
         }
     }
 
-    /** True when guidance has a lane of its own, by the router's verdict or by a lane existing. */
+    /** True when guidance has a lane of its own: a focus message said so, the stream proved it, or a lane exists. */
     private fun navigationSplit(): Boolean =
-        splitAudio || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
+        splitAudio || splitEvidence() || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
 
     /** How long the current prompt has been talking, which is what the grace is measured against. */
     private fun promptAgeMillis(): Long =

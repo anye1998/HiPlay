@@ -1,4 +1,35 @@
-# Unreleased — the four faults from the 2026-12-08 session
+# Unreleased — the 2026-12-09 session's three findings
+
+On `fix/cable-replug-and-wireless-redial` (1.0.3), not in `main` yet.
+
+- **Music came out of the guidance speaker once, after a re-plug.** The 2026-12-09 log has the
+  sequence in full: `nav focus: guidance is talking` → `audio: guidance is talking; the music lane
+  moves to 声道 14 in 250 ms unless the phone splits the prompt out first` → `audio: media lane moved
+  to 声道 14` → and only then the split notice. Two things had to go wrong together. The phone's
+  split notice came more than the 250 ms grace after the prompt this time (it came within a few ms in
+  the previous session), and the sink believed the phone mixed guidance into the music even though
+  the stream had already proven otherwise: bus 8 was seen on the first packet of that session. The
+  sink kept its own copy of "the phone splits", set only from a focus message, while the router —
+  which sees the packets — knew. The sink now asks the router instead of keeping a copy
+  (`splitEvidence`), `splitting` is volatile because the two readers are on different threads, and a
+  packet on bus 0 counts as proof too: it is the same evidence and often the earlier one, since a
+  prompt can arrive before any music does.
+
+- **Wireless still needed a tap, and twice showed nothing at all.** All three rounds of the log carry
+  `redial: no phone is connected on the hands-free, media or LE profile yet` — including the third,
+  where the phone dialled in seconds later. A phone that is merely switched on and bonded is on no
+  profile, so "ask the system what is connected" cannot answer the question it was asked. Two new
+  triggers: at startup the phone this car last finished a session with is dialled blind (a refused
+  connect costs a log line), and the self-scan now reports any 0xFDEE advertiser — a phone only
+  advertises HiCar while its own app is looking for a car, which is exactly when a reverse dial is
+  wanted. `HiCarReconnectTrigger` grew a `Trigger` enum so the log says which of them allowed the
+  dial.
+
+- **The cable re-plug fix works on the car** (this branch, unchanged): `USB: device detached` →
+  `wired: the port is free; a phone plugged back in is driven again with a fresh car-info block` →
+  `wired: car info may be sent — /dev/bus/usb/001/029 is a new insertion` → `car info 91 bytes -> 91`.
+  A second session followed, with a new phone address (192.168.66.54).
+
 
 On the branches `fix/audio-drop-and-first-prompt` (1.0.1) and
 `fix/cable-replug-and-wireless-redial` (1.0.2), not in `main` yet.

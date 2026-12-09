@@ -96,6 +96,22 @@ class HiCarAudioRouterTest {
         assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.MUSIC, usage = 0))
     }
 
+    /**
+     * 2026-12-09: the first prompt of a re-plugged session arrived before any music packet did, so
+     * bus 8 was never seen and this side still believed the phone mixed guidance into the music. The
+     * music lane moved onto the navigation channel for the 250 ms grace and the music came out of the
+     * guidance speaker. A packet on bus 0 proves the same thing, and it is the earlier evidence.
+     */
+    @Test
+    fun `a packet on bus 0 proves the split too, and that is what keeps music off the nav channel`() {
+        val router = HiCarAudioRouter()
+        val note = router.onBus(HiCarAudioBus.SPLIT)
+        assertTrue(note != null && note.contains("splits"))
+        assertTrue(router.splitting)
+        assertEquals(HiCarAudioRoute.NAVIGATION, router.route(HiCarAudioBus.SPLIT, usage = 0))
+        assertEquals(HiCarAudioRoute.MEDIA, router.route(HiCarAudioBus.MUSIC, usage = 0))
+    }
+
     @Test
     fun `a split focus message with the navigation usage points bus 0 at navigation`() {
         val router = HiCarAudioRouter()

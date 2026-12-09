@@ -1141,8 +1141,14 @@ class HiCarController(
             return
         }
         // Listen to ourselves once: it is the only way to tell "on the air but ignored" from
-        // "never transmitted", which look identical from the phone's silence.
-        probe = HiCarAdvertisementProbe(appContext, onLog).also { it.start(serviceData) }
+        // "never transmitted", which look identical from the phone's silence. The same scan is the
+        // best evidence the driver wants to connect: a phone only advertises 0xFDEE while its HiCar
+        // app is looking for a car, so a known one is dialled the moment it is heard.
+        probe = HiCarAdvertisementProbe(
+            appContext,
+            onAdvertiser = { address -> redial?.dialAdvertising(address) },
+            onLog = onLog,
+        ).also { it.start(serviceData) }
         report(HiCarStatus.WaitingForPhone)
         startAcceptLoops(rfcomm, round)
     }

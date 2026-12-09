@@ -503,3 +503,48 @@ Kotlin 里 `.format` 只绑定**第二段**字符串，于是 `%d of %d` 先收�
 - 长会话里 `PCM block(s)` 的计数要一直长到会话结束；出现 `recovered from` 说明还有别的坏块，把那行
   发回来。
 - 若某次静音，日志里应能直接读出原因：`focus … pauses`、`play thread had stopped`、或 `recovered from`。
+
+## 2026-12-09（1.0.3）：一次「音乐从导航喇叭出来」的完整时序
+
+用户实述：有线连接成功、拔插也恢复正常，但**出现过一次**音乐从导航声道出来。
+
+日志（`hicar-log-20261209-095834.txt`，1.0.2 / 70）把整个过程按顺序留在了一起：
+
+```
+nav focus: guidance is talking (com.amap.hmapp); the speaker follows
+audio: guidance is talking; the music lane moves to 声道 14 in 250 ms unless the phone splits the prompt out first
+audio: media lane moved to 声道 14
+phone audio focus: type 14, split; wants focus; usage 12 (navigation)
+audio: media lane moved to 自动
+audio: navigation lane started, AAC 48000 Hz, 2 channel(s), 声道 14
+```
+
+### 两个条件同时成立才会发生
+
+1. **这次的分流通知比宽限期晚。** 08 日那次 `nav focus` 与 `type 14 split` 相隔 5 ms，250 ms 的
+   `PROMPT_GRACE_MILLIS` 足够等到；09 日这一次，`type 14` 是在音乐 lane 已经挪走之后才到的。
+   所以「等 250 ms」这个做法本身就不够——它是在猜手机的时序。
+2. **真正的问题：播放端和路由器各存了一份「手机分流了吗」。** 这一次会话的第一包就是 bus 8，
+   日志里写着 `a packet arrived on bus 8, so the phone splits its audio` —— 分流在第一个包上就已经
+   被证明。但 `HiCarAudioSink` 里那份 `splitAudio` 只由**焦点消息**设置（`onPhoneAudioFocus`），
+   由包证明的那条路只更新路由器，没有通知播放端。于是播放端认为「手机把播报混在音乐里」，
+   按混音规则在宽限期后把音乐 lane 挪到了导航声道。
+
+换句话说：证据在，判断也在，只是判断没送到用它的地方。
+
+### 改法：取消这份副本
+
+- `HiCarAudioSink` 不再自存结论，改为向会话要：`splitEvidence = { media.router.splitting }`
+  （由 `HiCarAudioReceiver` 在构造时接上）。`navigationSplit()` = 焦点消息说过 ∨ 路由器说有 ∨
+  导航 lane 已存在。没有副本，就没有「两者不一致」。
+- `HiCarAudioRouter.splitting` 加 `@Volatile`：写它的是 UDP 线程，读它的是各 lane 的播放线程。
+- **bus 0 也算证据**：手机要分流才会把播报编到 bus 0。原先只认 bus 8，而播报可能比任何音乐都早到
+  ——这一次的分流证明虽然来自 bus 8，但换一场会话就可能只有 bus 0 先到。`onBus()` 现在两条总线
+  都收，日志会写清是哪一条先证明的。
+
+### 下次上车怎么确认
+
+正常播放中让导航说话，日志里**不应**再出现 `the music lane moves to 声道 14`；
+应看到 `navigation lane started … 声道 14` 与 `media lane` 各自不动。若再出现，那一行前面会紧跟着
+`a packet arrived on bus 0/8, so the phone splits its audio`（说明路由器确实知道），把这一段发回来
+——那就意味着还有第三条没有接到这个判断上。

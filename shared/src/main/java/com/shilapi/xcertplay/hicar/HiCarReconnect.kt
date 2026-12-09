@@ -28,10 +28,42 @@ internal object HiCarReconnectTrigger {
      */
     const val COOLDOWN_MILLIS = 20_000L
 
+    /**
+     * What makes this side think the phone is in the car right now.
+     *
+     * The distinction matters because the first version only had [LINK_UP], and that broadcast does
+     * not fire when the phone's link came up before the app started — the ordinary case on a head
+     * unit. On 2026-12-09 the receiver logged `redial: no phone is connected on the hands-free,
+     * media or LE profile yet` three times while the phone sat in the car and a session later
+     * proved it was reachable; asking the system for connected profiles is not a reliable answer
+     * either, because a phone that is merely switched on and bonded shows up on none of them.
+     *
+     * So the triggers are, in the order they tend to happen:
+     */
+    enum class Trigger {
+        /** `ACTION_ACL_CONNECTED`: the phone's classic link just came up. */
+        LINK_UP,
+
+        /** `ACTION_ACL_DISCONNECTED`: nothing to dial, and nothing to say about it. */
+        LINK_GONE,
+
+        /** The receiver just started, and this car has dialled this phone before. */
+        STARTUP,
+
+        /**
+         * The phone is advertising the HiCar service itself.
+         *
+         * A phone only does that while its HiCar app is looking for a car, so it is the strongest
+         * evidence there is — and the one moment a reverse dial answers a question the driver is
+         * actively asking.
+         */
+        ADVERTISING,
+    }
+
     data class Verdict(val dial: Boolean, val reason: String)
 
     /**
-     * @param connected true for `ACL_CONNECTED`, false for `ACL_DISCONNECTED`
+     * @param trigger what this side noticed
      * @param address the phone's Bluetooth address, already normalised to upper case
      * @param known addresses this receiver has completed a session with
      * @param running whether the receiver is accepting connections at all
@@ -39,7 +71,7 @@ internal object HiCarReconnectTrigger {
      * @param lastAttemptMillis when this side last dialled, monotonic; 0 for never
      */
     fun decide(
-        connected: Boolean,
+        trigger: Trigger,
         address: String,
         known: Set<String>,
         running: Boolean,
@@ -47,7 +79,7 @@ internal object HiCarReconnectTrigger {
         lastAttemptMillis: Long,
         nowMillis: Long,
     ): Verdict {
-        if (!connected) return Verdict(false, "the phone's Bluetooth link went away")
+        if (trigger == Trigger.LINK_GONE) return Verdict(false, "the phone's Bluetooth link went away")
         if (!running) return Verdict(false, "the receiver is not started")
         if (!enabled) return Verdict(false, "automatic redial is switched off")
         if (address.isBlank()) return Verdict(false, "the phone has no readable address")
@@ -59,7 +91,14 @@ internal object HiCarReconnectTrigger {
         if (lastAttemptMillis != 0L && nowMillis - lastAttemptMillis in 0 until COOLDOWN_MILLIS) {
             return Verdict(false, "redialled ${(nowMillis - lastAttemptMillis) / 1000}s ago")
         }
-        return Verdict(true, "the phone's Bluetooth link is up and this car knows it")
+        return Verdict(true, why(trigger))
+    }
+
+    private fun why(trigger: Trigger): String = when (trigger) {
+        Trigger.LINK_UP -> "the phone's Bluetooth link is up and this car knows it"
+        Trigger.STARTUP -> "this car has finished a session with it before"
+        Trigger.ADVERTISING -> "it is advertising HiCar, so it is looking for a car right now"
+        Trigger.LINK_GONE -> "the phone's Bluetooth link went away"
     }
 }
 
@@ -67,6 +106,7 @@ internal object HiCarReconnectTrigger {
 object HiCarPhoneRegistry {
     private const val PREFERENCES = "hicar-phones"
     private const val KEY_ADDRESSES = "addresses"
+    private const val KEY_LATEST = "latest"
 
     /** At most this many; a car that has been paired with a fleet does not need more. */
     private const val MAX_PHONES = 4
@@ -75,6 +115,17 @@ object HiCarPhoneRegistry {
         val stored = preferences(context).getStringSet(KEY_ADDRESSES, emptySet()).orEmpty()
         return stored.map { it.uppercase() }.toSet()
     }
+
+    /**
+     * The phone this car talked to most recently, or null.
+     *
+     * A `StringSet` in preferences loses its order, so "most recent" is kept separately. It is the
+     * one address worth dialling blind: a driver who has just plugged a cable in is in the car with
+     * that phone, and dialling it is what 2026-12-09 showed was missing while the phone waited for
+     * a tap.
+     */
+    fun latest(context: Context): String? =
+        preferences(context).getString(KEY_LATEST, null)?.takeIf { it.count { c -> c == ':' } == 5 }
 
     /**
      * Remembers a phone that completed a session.
@@ -92,11 +143,14 @@ object HiCarPhoneRegistry {
         }
         current.add(normalised)
         while (current.size > MAX_PHONES) current.removeAt(0)
-        preferences(context).edit().putStringSet(KEY_ADDRESSES, current.toSet()).apply()
+        preferences(context).edit()
+            .putStringSet(KEY_ADDRESSES, current.toSet())
+            .putString(KEY_LATEST, normalised)
+            .apply()
     }
 
     fun forget(context: Context) {
-        preferences(context).edit().remove(KEY_ADDRESSES).apply()
+        preferences(context).edit().remove(KEY_ADDRESSES).remove(KEY_LATEST).apply()
     }
 
     private fun preferences(context: Context) =

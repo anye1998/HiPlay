@@ -9,20 +9,20 @@ import org.junit.Test
  *
  * A redial that fires at the wrong moment is worse than none: it opens a Bluetooth connection the
  * driver did not ask for, on a radio that may be carrying a call. Every rule here is one of the
- * reasons not to.
+ * reasons not to — and the trigger tells the log which of them let a dial through.
  */
 class HiCarReconnectTriggerTest {
     private val phone = "02:66:77:88:99:AA"
 
     private fun decide(
-        connected: Boolean = true,
+        trigger: HiCarReconnectTrigger.Trigger = HiCarReconnectTrigger.Trigger.LINK_UP,
         address: String = phone,
         known: Set<String> = setOf(phone),
         running: Boolean = true,
         enabled: Boolean = true,
         lastAttempt: Long = 0L,
         now: Long = 100_000L,
-    ) = HiCarReconnectTrigger.decide(connected, address, known, running, enabled, lastAttempt, now)
+    ) = HiCarReconnectTrigger.decide(trigger, address, known, running, enabled, lastAttempt, now)
 
     @Test
     fun `a known phone with the link up is dialled`() {
@@ -32,7 +32,7 @@ class HiCarReconnectTriggerTest {
 
     @Test
     fun `a disconnect, a stopped receiver or the switch off all stay quiet`() {
-        assertFalse(decide(connected = false).dial)
+        assertFalse(decide(trigger = HiCarReconnectTrigger.Trigger.LINK_GONE).dial)
         assertFalse(decide(running = false).dial)
         assertFalse(decide(enabled = false).dial)
     }
@@ -65,5 +65,32 @@ class HiCarReconnectTriggerTest {
     @Test
     fun `an empty address is refused before it reaches the stack`() {
         assertFalse(decide(address = "  ").dial)
+    }
+
+    /**
+     * The startup and advertising triggers exist because the link-up broadcast is not enough: it does
+     * not fire for a phone whose link was already up, and on 2026-12-09 the receiver sat with
+     * `no phone is connected on the hands-free, media or LE profile yet` while the phone advertised
+     * HiCar 41 times.
+     */
+    @Test
+    fun `a known phone this car has dialled before is dialled at startup and while advertising`() {
+        for (trigger in listOf(HiCarReconnectTrigger.Trigger.STARTUP, HiCarReconnectTrigger.Trigger.ADVERTISING)) {
+            val verdict = decide(trigger = trigger)
+            assertTrue("$trigger: ${verdict.reason}", verdict.dial)
+            // The log line has to say why, or a dial out of nowhere reads like a bug.
+            assertTrue("$trigger: ${verdict.reason}", verdict.reason.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `the cooldown applies to the new triggers too`() {
+        // A phone that advertises continuously must not be dialled on every advertisement.
+        val second = decide(
+            trigger = HiCarReconnectTrigger.Trigger.ADVERTISING,
+            lastAttempt = 100_000L,
+            now = 101_000L,
+        )
+        assertFalse(second.dial)
     }
 }

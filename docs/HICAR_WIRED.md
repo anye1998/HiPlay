@@ -373,3 +373,19 @@ wired: car info 91 bytes -> 91 …
 
 若重插太快，第二行会是 `holding the car-info block for …ms` 而不是 `may be sent`，随后仍应出现
 `car info … -> 91`——**关键是有下文**，而不是停住。
+
+### 实车复核（2026-12-09）
+
+同一条日志里拔插走了一次完整流程，与上面预测的顺序一致：
+
+```
+USB: device detached (/dev/bus/usb/001/028, vid=0x12d1, pid=0x107e, 3 interface(s) …)
+wired: the port is free; a phone plugged back in is driven again with a fresh car-info block
+USB: device attached (/dev/bus/usb/001/029, vid=0x12d1, pid=0x107e, 2 interface(s) …) — a product id OpenHC measured as answering the block
+wired: car info may be sent — /dev/bus/usb/001/029 is a new insertion (the block went to /dev/bus/usb/001/027)
+wired: car info 91 bytes -> 91 (address 192.168.66.190:4005)
+```
+
+之后手机重新枚举成 NCM（`/001/030`）并建起第二个会话，手机地址变成 `192.168.66.54`。
+**「拔线后必须杀掉应用才能重连」这一条到此为止**；日志里没有出现 `holding the car-info block`，
+说明这一次重插的间隔已经超过手机的复位时间，走的是「新插入立即发」那条分支。
