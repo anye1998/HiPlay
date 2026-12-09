@@ -190,6 +190,26 @@ class HiCarController(
     /** How many RFCOMM connections arrived; the waiting heartbeat reports it. */
     private val connections = AtomicInteger(0)
 
+    /**
+     * Bluetooth control channels being served right now, whichever side opened them.
+     *
+     * The redial now starts a reverse dial as soon as a round begins, so this side can be dialling
+     * while the phone taps its own dialog. Two control channels mean two HiChain runs against one
+     * key store, and the phone considers only its own channel authoritative — so the reverse dial has
+     * to give way. A plain counter, because the check happens off any single thread.
+     */
+    private val controlChannels = AtomicInteger(0)
+
+    /**
+     * The socket this side opened while dialling, if one is still being served.
+     *
+     * The phone's own channel always wins: it is the one the phone will keep, so a reverse channel
+     * that arrives first is closed as soon as the phone dials. Otherwise both would run HiChain
+     * against the same key store and only one of them would survive — with whichever lost deciding
+     * what the driver sees.
+     */
+    @Volatile private var reverseSocket: android.bluetooth.BluetoothSocket? = null
+
     private var hotspot: WirelessHotspotManager? = null
 
     /**
@@ -385,8 +405,11 @@ class HiCarController(
      * The authenticator's own copy is cleared with its session, which happens on the RFCOMM thread as
      * soon as that channel closes — and by then the phone is usually already talking DMSDP. The copy
      * is wiped in [close].
+     *
+     * Volatile because it is also read off this class's threads: the redial decides whether a session
+     * is already carrying, and a stale null there would dial a phone that is already connected.
      */
-    private var liveKey: ByteArray? = null
+    @Volatile private var liveKey: ByteArray? = null
 
     /**
      * Runs the key store's self-test and writes every line to the log.
@@ -745,6 +768,12 @@ class HiCarController(
             context = appContext,
             onLog = onLog,
             running = { running.get() },
+            // An authenticated session makes a dial wrong rather than merely useless. A channel that
+            // is merely open is handled where the socket is handed over, not here: after a round is
+            // released the old channels are still unwinding, and refusing at that moment would drop
+            // the dial that starts the next round with nothing behind it to retry.
+            busy = { liveKey != null },
+            channelOpen = { controlChannels.get() > 0 },
             onSocket = ::adoptOutgoing,
         ).also { it.start() }
         report(if (wireless) HiCarStatus.PreparingNetwork else HiCarStatus.WaitingForPhone)
@@ -859,6 +888,10 @@ class HiCarController(
         services = null
         for (closeable in sockets) closeQuietly(closeable)
         sockets.clear()
+        // The round that was being served is gone, so a reverse channel must not be remembered into
+        // the next one: an inbound control would then close a socket from a dead round and log "the
+        // phone dialled while this side was dialling it", which would be false.
+        reverseSocket = null
         val self = Thread.currentThread()
         for (worker in workers) if (worker !== self) worker.interrupt()
         workers.clear()
@@ -902,11 +935,13 @@ class HiCarController(
         val round = generation
         sockets.add(socket)
         connections.incrementAndGet()
+        reverseSocket = socket
         return try {
             accept.execute { serve(socket, control = true, round) }
             true
         } catch (rejected: java.util.concurrent.RejectedExecutionException) {
             sockets.remove(socket)
+            if (socket === reverseSocket) reverseSocket = null
             closeQuietly(socket)
             false
         }
@@ -2007,6 +2042,18 @@ class HiCarController(
         // the first hard evidence the discovery stage worked, and which phone it was matters when the
         // car is bonded to more than one.
         val peer = runCatching { socket.remoteDevice?.address }.getOrNull() ?: "unknown"
+        if (control) {
+            // The phone dialling while this side is dialling it: one of the two has to go, and it is
+            // not the phone's — it is the channel the phone will keep and the one the driver is
+            // looking at.
+            val ours = reverseSocket
+            if (ours != null && ours !== socket) {
+                onLog("redial: the phone dialled while this side was dialling it; the phone's channel wins")
+                runCatching { ours.close() }
+                reverseSocket = null
+            }
+            controlChannels.incrementAndGet()
+        }
         try {
             serveStreams(socket.inputStream, socket.outputStream, peer, control, round, cable = false)
         } catch (failure: IOException) {
@@ -2014,6 +2061,8 @@ class HiCarController(
         } finally {
             closeQuietly(socket)
             sockets.remove(socket)
+            if (socket === reverseSocket) reverseSocket = null
+            if (control) controlChannels.decrementAndGet()
         }
     }
 

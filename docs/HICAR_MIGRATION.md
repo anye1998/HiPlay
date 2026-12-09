@@ -3117,6 +3117,21 @@ redial: F8:3B:7E:3E:DD:06 connected on the control channel; the phone should dia
 日志现在会先写一行 `redial: this car may dial F8:3B:7E:3E:DD:06`，再写实际走的是哪条证据
 （`dialling … — it is advertising HiCar, so it is looking for a car right now`）。
 
+### 两个防重复的闸门（同一次改动里补的）
+
+主动拨号带来一个新的时间窗：**我们正在拨它的时候，它也在拨我们**。那样同一回合里会有两条控制通道、
+两次 HiChain 打在同一个密钥库上，而手机只认自己那条。所以：
+
+- **已认证的会话在跑就不拨**（`liveKey != null`）。`ACTION_ACL_CONNECTED` 会在会话中途因来电再次触发，
+  一轮重启也可能发生在有线正在传包的时候。
+- **控制通道已经在服务就不交接**：`dial()` 在把 socket 交出去之前再查一次，交出去之后如果手机那条通道
+  先开了，`serve()` 会关掉我们这条并记一行
+  `redial: the phone dialled while this side was dialling it; the phone's channel wins`。
+  手机那条永远赢——它是手机会保留、也是驾驶员正看着的那条。
+
+这条闸门只用于"要不要交接 socket"，**不用于"要不要开始拨"**：一轮刚释放时旧通道还在退出，
+那时判「忙」会把启动新一轮的那次拨号拒掉，而它后面没有任何重试。
+
 ### 仍然不知道的
 
 **手机为什么不弹框。** 第 1 轮它在主动找车（自己发了 41 次广播），我们也在广播，两边都"在场"，

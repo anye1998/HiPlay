@@ -33,6 +33,24 @@ internal class HiCarAutoReconnect(
     /** Whether the receiver is accepting connections at all. */
     private val running: () -> Boolean,
     /**
+     * Whether a session is already carrying (authenticated, either transport).
+     *
+     * A dial while one is up would open a second control channel on the same round: the phone
+     * answers, `adoptOutgoing` accepts it, and two sessions are served at once. The triggers can fire
+     * during a session — `ACTION_ACL_CONNECTED` when the phone reconnects for a call 20 s after the
+     * cooldown, or a round restart while the cable is carrying — so the check belongs here rather
+     * than in each caller.
+     */
+    private val busy: () -> Boolean = { false },
+    /**
+     * Whether the phone's own control channel is open right now.
+     *
+     * Only consulted just before a connected socket is handed over, never to decide whether to start:
+     * a round that has just been released still has channels unwinding, and treating those as "busy"
+     * would refuse the very dial that starts the next round — with no retry behind it.
+     */
+    private val channelOpen: () -> Boolean = { false },
+    /**
      * Hands a connected socket to the session that would have served an incoming one.
      *
      * False means the round ended in between; the socket is closed here so a half-call does not keep
@@ -88,20 +106,26 @@ internal class HiCarAutoReconnect(
      */
     fun dialKnownNow() {
         if (closed || !running()) return
+        if (busy()) {
+            onLog("redial: a session is already carrying, so nothing is dialled")
+            return
+        }
         val known = HiCarPhoneRegistry.known(appContext)
         if (known.isEmpty()) {
-            onLog("redial: no phone has finished a session with this car yet, so there is none to dial")
+            onLog("redial: this car has no phone it has finished a session with yet, so there is none to dial; the phone has to dial first and the code is typed there")
             return
         }
         if (!HiCarReconnectSettings.enabled(appContext)) {
-            onLog("redial: ${known.size} known phone(s), but dialling them is switched off")
+            onLog("redial: ${known.size} known phone(s), but dialling them is switched off (设置 › 连接 › 手机蓝牙连上时自动回连)")
             return
         }
         onLog("redial: this car may dial ${known.joinToString(", ")}")
         Thread({
+            // Not filtered down to the known ones: a phone that is connected but has never finished
+            // a session is worth a line ("first connection with this phone: it has to dial once"),
+            // because that is exactly the state a driver is in while pairing a new phone.
             val connected = runCatching { HiCarConnectedPhones.addresses(appContext) }
                 .getOrDefault(emptySet())
-                .filter { it.uppercase() in known }
             if (connected.isNotEmpty()) {
                 val adapter = adapter() ?: return@Thread
                 for (address in connected) {
@@ -157,7 +181,7 @@ internal class HiCarAutoReconnect(
         Thread({
             val known = HiCarPhoneRegistry.known(appContext)
             if (normalised !in known) {
-                onLog("redial: $normalised is advertising HiCar but this car has never finished a session with it")
+                onLog("redial: $normalised is advertising HiCar, but this car has never finished a session with it, so it is not dialled; it has to dial once")
                 return@Thread
             }
             val adapter = adapter() ?: return@Thread
@@ -189,6 +213,8 @@ internal class HiCarAutoReconnect(
         known: Set<String>,
         quiet: Boolean,
     ) {
+        // Refused by the rule, not by a check here, so the reason is testable and there is one place
+        // that decides.
         val verdict = HiCarReconnectTrigger.decide(
             trigger = trigger,
             address = address,
@@ -197,6 +223,7 @@ internal class HiCarAutoReconnect(
             enabled = HiCarReconnectSettings.enabled(appContext),
             lastAttemptMillis = lastAttemptMillis,
             nowMillis = SystemClock.elapsedRealtime(),
+            busy = busy(),
         )
         if (!verdict.dial) {
             if (!quiet) onLog("redial: $address is not dialled (${verdict.reason})")
@@ -267,8 +294,16 @@ internal class HiCarAutoReconnect(
                 if (attempt < DIAL_ATTEMPTS) Thread.sleep(DIAL_RETRY_MILLIS)
                 continue
             } catch (failure: SecurityException) {
-                onLog("redial: needs the nearby-devices permission")
+                onLog("redial: needs the nearby-devices permission; grant Bluetooth to this app and press start again")
                 runCatching { socket?.close() }
+                return
+            }
+            // Re-checked here because the connect itself takes seconds: a session can start in
+            // between (the phone dials while this side is dialling it), and handing over a second
+            // control channel would put two sessions on one round.
+            if (busy() || channelOpen()) {
+                runCatching { socket?.close() }
+                onLog("redial: $address answered, but the phone is already connected; closed this channel")
                 return
             }
             val handed = socket?.let { onSocket(it) } == true

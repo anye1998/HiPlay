@@ -22,7 +22,8 @@ class HiCarReconnectTriggerTest {
         enabled: Boolean = true,
         lastAttempt: Long = 0L,
         now: Long = 100_000L,
-    ) = HiCarReconnectTrigger.decide(trigger, address, known, running, enabled, lastAttempt, now)
+        busy: Boolean = false,
+    ) = HiCarReconnectTrigger.decide(trigger, address, known, running, enabled, lastAttempt, now, busy)
 
     @Test
     fun `a known phone with the link up is dialled`() {
@@ -92,5 +93,19 @@ class HiCarReconnectTriggerTest {
             now = 101_000L,
         )
         assertFalse(second.dial)
+    }
+
+    /**
+     * A dial while a session carries would open a second control channel on the same round: the phone
+     * answers, the socket is adopted, and two sessions are served at once. The triggers can fire then —
+     * `ACTION_ACL_CONNECTED` when the phone reconnects for a call, or a round restart while the cable
+     * is carrying.
+     */
+    @Test
+    fun `nothing is dialled while a session is already carrying`() {
+        val verdict = decide(busy = true)
+        assertFalse(verdict.dial)
+        // Not "not started": that would be a false explanation in the line the driver reads.
+        assertTrue(verdict.reason.contains("already carrying"))
     }
 }

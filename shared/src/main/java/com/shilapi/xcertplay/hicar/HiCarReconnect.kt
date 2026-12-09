@@ -69,6 +69,7 @@ internal object HiCarReconnectTrigger {
      * @param running whether the receiver is accepting connections at all
      * @param enabled the driver's switch
      * @param lastAttemptMillis when this side last dialled, monotonic; 0 for never
+     * @param busy whether an authenticated session is already carrying
      */
     fun decide(
         trigger: Trigger,
@@ -78,9 +79,14 @@ internal object HiCarReconnectTrigger {
         enabled: Boolean,
         lastAttemptMillis: Long,
         nowMillis: Long,
+        busy: Boolean = false,
     ): Verdict {
         if (trigger == Trigger.LINK_GONE) return Verdict(false, "the phone's Bluetooth link went away")
         if (!running) return Verdict(false, "the receiver is not started")
+        // A dial while a session carries would put a second control channel on the same round, so
+        // this is refused with its own reason rather than folded into "not started" — that would be
+        // a false explanation in the one line somebody reads to find out why nothing happened.
+        if (busy) return Verdict(false, "a session is already carrying")
         if (!enabled) return Verdict(false, "automatic redial is switched off")
         if (address.isBlank()) return Verdict(false, "the phone has no readable address")
         if (address.uppercase() !in known) {
