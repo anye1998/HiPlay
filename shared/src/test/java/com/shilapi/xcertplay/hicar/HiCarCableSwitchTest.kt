@@ -3,7 +3,6 @@ package com.shilapi.xcertplay.hicar
 import com.shilapi.xcertplay.hicar.HiCarCableSwitch.Device
 import com.shilapi.xcertplay.hicar.HiCarCableSwitch.Verdict
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -73,15 +72,15 @@ class HiCarCableSwitchTest {
     }
 
     @Test
-    fun aDeviceThatIsNotAPhoneIsNeverTakenAsTheReplacement() {
-        // A stick on the same port is not the phone coming back, and driving it would spend the
-        // insertion on a device that has nothing to answer with.
+    fun aDeviceThatIsNotAPhoneIsNeitherFoundNorTakenAsTheReplacement() {
+        // An NCM device this side cannot recognise as the phone — a dock, a hub, a stick — is not the
+        // answer, and driving it would spend the insertion on something that cannot answer.
         val verdict = HiCarCableSwitch.look(
             source = "/001/008",
             stale = emptySet(),
-            present = listOf(other("/001/005")),
+            present = listOf(Device("/001/005", ncm = true, phone = false)),
         )
-        assertTrue(verdict is Verdict.Moved && verdict.name == null)
+        assertEquals(Verdict.Moved(null), verdict)
     }
 
     @Test

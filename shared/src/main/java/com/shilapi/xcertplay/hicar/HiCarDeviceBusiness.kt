@@ -99,7 +99,10 @@ internal class HiCarDeviceBusiness(
             // build cannot read is still the phone saying something, and 2026-12-10 22:02 lost the
             // phone's parting message this way — `module 3, type 0xFFFFFFFF, command 105, 4 bytes`
             // went into the log as "ignored" and the four bytes that may have said why never did.
-            onLog("DMSDP device module: module $module type ${number(type)} ignored${hexTail(body, 0)}")
+            onLog(
+                "DMSDP device module: module $module type ${number(type)}; no decoder in this build" +
+                    hexTail(body, 0),
+            )
             return emptyList()
         }
         if (body.isEmpty() || body.size > MAX_BODY_BYTES) throw HiCarWireException("device business limit")
@@ -420,8 +423,11 @@ internal class HiCarDeviceBusiness(
      * `0xFFFFFFFF` is how the phone's wildcard is written everywhere else in this project, and
      * `4294967295` in a log line sends a reader to a calculator before it tells them anything.
      */
-    private fun number(value: Long): String =
-        if (value in 0..0xFF) "$value" else "$value (0x${value.toString(16)})"
+    private fun number(value: Long): String {
+        // A varint that overflowed an Int arrives negative; the wire meant it unsigned.
+        val shown = value and 0xFFFF_FFFFL
+        return if (shown in 0..0xFF) "$shown" else "$shown (0x${shown.toString(16)})"
+    }
 
     /**
      * Up to [HEX_TAIL_BYTES] bytes of [body] from [from], so an unreadable message still leaves a

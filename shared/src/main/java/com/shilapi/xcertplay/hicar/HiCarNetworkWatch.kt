@@ -74,6 +74,8 @@ internal class HiCarNetworkWatch(private val onLog: (String) -> Unit) {
         }
         val transport = if (names.isEmpty()) "unknown transport" else names.joinToString("+")
         val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        return transport + if (validated) " (validated)" else " (no internet expected on a car)"
+        // Neither state is a judgement about the network: a phone's hotspot is usually validated, a
+        // car's own Wi-Fi Direct group is not, and both are normal here.
+        return transport + if (validated) " (validated)" else " (not validated)"
     }
 }

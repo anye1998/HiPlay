@@ -11,7 +11,8 @@ signatures, and the log stated the one thing it could not see.
   twice, and the car-info block that would have restored it sat in the queue behind a fifteen-second
   timer. `HiCarCableSwitch` now also answers "is the device the block went to still there?", so the
   wait ends when its subject does and the block goes to the device that replaced it. Three rounds at
-  most, three seconds for a replacement to appear. Recovery from ~20 s to a few seconds.
+  most, three seconds for a replacement to appear. The 20 s wait should become a few seconds;
+  that number is an expectation, not a measurement - the next car session measures it.
 
 - **A detach is not a cable.** It says what is known — the device this link was built on left the
   port — and the attach that follows says which of the two it was: a phone that comes back outside

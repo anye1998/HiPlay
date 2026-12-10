@@ -462,12 +462,12 @@ is queued until it is free`）。**第一次 car info 白等，第二次才生�
 
 ```
 USB: device detached (…) — the device this link was built on left the port …
-wired: it came back in the PTP and mass storage layout, so it was the phone changing its USB configuration
+wired: it came back as PTP and mass storage (the phone's normal USB mode, not switched) — so the phone changed its own USB configuration; the cable did not move
 wired: car info 91 bytes -> 91
 wired: the phone re-enumerated as /001/009 while the switch was in flight; the block goes to that one …
 wired: the phone switched to the NCM layout (…) — already CDC-NCM
 cable: control channel connected (peer 192.168.66.x); connectId sent
 ```
 
-如果看到 `the phone left the NCM layout and came back as …, which is still not NCM`，说明手机退出后
+如果看到 `the phone left the NCM layout again and came back as …, still not NCM; stopping after 3 attempts`，说明手机退出后
 不再接受第二次邀请——那就真的只能拔插，这条结论要写进 README 的已知限制，而不是继续猜。

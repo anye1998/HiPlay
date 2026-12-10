@@ -42,7 +42,10 @@ internal object HiCarCableSwitch {
      * @param present every device on the bus now
      */
     fun look(source: String, stale: Set<String>, present: List<Device>): Verdict {
-        present.firstOrNull { it.name !in stale && it.ncm }?.let { return Verdict.Found(it.name) }
+        // Both facts are required: a device this side cannot recognise as the phone is not the answer,
+        // whatever layout it happens to be in.
+        present.firstOrNull { it.phone && it.ncm && it.name !in stale }
+            ?.let { return Verdict.Found(it.name) }
         // A source that is still on the bus is the one to wait for, even when another device has
         // appeared: two phones on one port must not make this side abandon the one it is talking to.
         if (present.any { it.name == source }) return Verdict.Waiting

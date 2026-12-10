@@ -208,8 +208,8 @@ internal class HiCarWiredLink(
                         System.currentTimeMillis() - left <= MODE_CHANGE_WINDOW_MS
                     ) {
                         onLog(
-                            "wired: it came back in the ${layoutKind(device)} layout, so it was the phone " +
-                                "changing its USB configuration, not the cable moving",
+                            "wired: it came back as ${layoutKind(device)} — so the phone changed its own " +
+                                "USB configuration; the cable did not move",
                         )
                     }
                     ownedDetachAt = 0L
@@ -569,10 +569,9 @@ internal class HiCarWiredLink(
             rounds++
             when (val outcome = trySwitch(target)) {
                 is Switch.Found -> {
-                    onLog(
-                        "wired: the phone switched to the NCM layout${describe(outcome.device)} — " +
-                            label(phoneMode(outcome.device)),
-                    )
+                    // No "already CDC-NCM" after this: the sentence already says it switched, and the
+                    // description of the device says what it is.
+                    onLog("wired: the phone switched to the NCM layout${describe(outcome.device)}")
                     port?.close()
                     port = null
                     portOn = null
@@ -581,15 +580,17 @@ internal class HiCarWiredLink(
 
                 is Switch.Moved -> {
                     val next = outcome.device
-                    if (next == null || rounds >= SWITCH_ROUNDS) {
+                    if (next == null) {
                         onLog(
-                            "wired: the phone left the NCM layout" +
-                                (
-                                    next?.let {
-                                        " and came back as ${it.deviceName}, which is still not NCM"
-                                    } ?: ""
-                                    ) +
-                                "; this insertion is not tried again",
+                            "wired: the phone left the port and nothing has replaced it; this insertion " +
+                                "is not tried again",
+                        )
+                        return false
+                    }
+                    if (rounds >= SWITCH_ROUNDS) {
+                        onLog(
+                            "wired: the phone left the NCM layout again and came back as " +
+                                "${next.deviceName}, still not NCM; stopping after $SWITCH_ROUNDS attempts",
                         )
                         return false
                     }
@@ -711,7 +712,9 @@ internal class HiCarWiredLink(
             if (now >= deadline) break
             Thread.sleep(SWITCH_POLL_MILLIS)
         }
-        return Switch.TimedOut
+        // Shutting down is not a timeout: the caller would otherwise blame the phone for a wait this
+        // side chose to end.
+        return if (closed) Switch.Refused else Switch.TimedOut
     }
 
     /** What one switch attempt produced. */
