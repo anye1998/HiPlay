@@ -95,7 +95,11 @@ internal class HiCarDeviceBusiness(
         }
         if (module == MODULE_AUDIO && type in AUDIO_FOCUS_TYPES) return audioFocus(type.toInt(), body)
         if (module != HiCarCodes.DMSDP_MODULE_DEVICE.toLong() || type != HiCarCodes.DMSDP_TYPE_WILDCARD) {
-            onLog("DMSDP device module: module $module type $type ignored")
+            // The body is kept, in hex, for the same reason a refused request is: a message this
+            // build cannot read is still the phone saying something, and 2026-12-10 22:02 lost the
+            // phone's parting message this way — `module 3, type 0xFFFFFFFF, command 105, 4 bytes`
+            // went into the log as "ignored" and the four bytes that may have said why never did.
+            onLog("DMSDP device module: module $module type ${number(type)} ignored${hexTail(body, 0)}")
             return emptyList()
         }
         if (body.isEmpty() || body.size > MAX_BODY_BYTES) throw HiCarWireException("device business limit")
@@ -105,7 +109,11 @@ internal class HiCarDeviceBusiness(
             HiCarCodes.DMSDP_COMMAND_DEVICE_INFO -> deviceInfo(body.copyOfRange(reader.position, body.size))
             HiCarCodes.DMSDP_COMMAND_SERVICE_REQUEST -> serviceRequest(body.copyOfRange(reader.position, body.size))
             else -> {
-                onLog("DMSDP device command $command, ${body.size - reader.position} bytes; ignored")
+                onLog(
+                    "DMSDP device command ${number(command.toLong())}, " +
+                        "${body.size - reader.position} bytes; no decoder in this build" +
+                        hexTail(body, reader.position),
+                )
                 emptyList()
             }
         }
@@ -406,6 +414,29 @@ internal class HiCarDeviceBusiness(
         return out.toByteArray()
     }
 
+    /**
+     * A number in the form that reads best: small values as they are, large ones with their hex.
+     *
+     * `0xFFFFFFFF` is how the phone's wildcard is written everywhere else in this project, and
+     * `4294967295` in a log line sends a reader to a calculator before it tells them anything.
+     */
+    private fun number(value: Long): String =
+        if (value in 0..0xFF) "$value" else "$value (0x${value.toString(16)})"
+
+    /**
+     * Up to [HEX_TAIL_BYTES] bytes of [body] from [from], so an unreadable message still leaves a
+     * fingerprint behind. Capped because a log line is not a packet dump.
+     */
+    private fun hexTail(body: ByteArray, from: Int): String {
+        if (from < 0 || from >= body.size) return ""
+        val end = minOf(body.size, from + HEX_TAIL_BYTES)
+        val shown = (from until end).joinToString(" ") {
+            (body[it].toInt() and 0xFF).toString(16).padStart(2, '0')
+        }
+        val rest = body.size - end
+        return " [" + shown + (if (rest > 0) " … $rest more byte(s)]" else "]")
+    }
+
     private companion object {
         /** Device messages on module 4 are the phone's audio statements. */
         const val MODULE_AUDIO = 4L
@@ -414,6 +445,9 @@ internal class HiCarDeviceBusiness(
         const val TYPE_POLICY = 15
         const val TYPE_ABANDON_ALL = 57
         val AUDIO_FOCUS_TYPES = setOf(1L, 2L, 3L, 4L, 5L, 14L, 15L, 16L, 57L)
+
+        /** Enough of an unreadable body to identify it, not enough to make the log unreadable. */
+        const val HEX_TAIL_BYTES = 16
 
         const val DEVICE_NAME = "HiCarLab"
         const val DISPLAY_SERVICE_ID = "display1"

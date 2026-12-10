@@ -147,6 +147,17 @@ internal class HiCarWiredLink(
      */
     private val insertion = HiCarCableInsertion(REPLUG_HOLD_MS)
 
+    /**
+     * When the device this link was built on left the port.
+     *
+     * Only used to say something true about the next device to appear: a phone that comes back
+     * outside the NCM layout did not suffer a loose cable, it changed its own USB configuration.
+     */
+    @Volatile private var ownedDetachAt = 0L
+
+    /** Makes the car's own network changes visible; see [HiCarNetworkWatch]. */
+    private val networkWatch = HiCarNetworkWatch(onLog)
+
     private var path: HiCarNcmDataPath? = null
     private var port: HiCarNcmUsb? = null
 
@@ -185,10 +196,26 @@ internal class HiCarWiredLink(
 
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     val device = deviceOf(intent) ?: return
-                    onLog("USB: device attached${describe(device)} — ${label(phoneMode(device))}")
+                    val mode = phoneMode(device)
+                    onLog("USB: device attached${describe(device)} — ${label(mode)}")
+                    // The phone going back to its own USB mode and the driver pulling the cable look
+                    // identical from here — one detach each. What follows them does not: a cable that
+                    // came back is in the layout that carries packets, a phone that changed its mode
+                    // is not. Saying which one happened is the difference between a diagnosis and a
+                    // guess, and 2026-12-10 22:02 was diagnosed as a loose cable for exactly that.
+                    val left = ownedDetachAt
+                    if (mode != PhoneMode.NCM && left != 0L &&
+                        System.currentTimeMillis() - left <= MODE_CHANGE_WINDOW_MS
+                    ) {
+                        onLog(
+                            "wired: it came back in the ${layoutKind(device)} layout, so it was the phone " +
+                                "changing its USB configuration, not the cable moving",
+                        )
+                    }
+                    ownedDetachAt = 0L
                     // Anything that is a Huawei/Honor phone gets the block, whatever its product id
                     // says: the id is a description, not a verdict (see [PhoneMode]).
-                    if (phoneMode(device) != PhoneMode.NOT_A_PHONE) bring(device)
+                    if (mode != PhoneMode.NOT_A_PHONE) bring(device)
                 }
 
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
@@ -200,7 +227,15 @@ internal class HiCarWiredLink(
                     val waiting = pendingDevice?.deviceName == device.deviceName
                     onLog("USB: device detached${describe(device)}")
                     if (owned) {
-                        teardown("the cable was unplugged")
+                        ownedDetachAt = System.currentTimeMillis()
+                        // Stated as evidence, not as a cause. The device this link was built on has
+                        // gone, and that is all this side knows: either the cable moved, or the phone
+                        // reverted its own USB configuration. The attach that follows decides which,
+                        // and says so.
+                        teardown(
+                            "the device this link was built on left the port — the cable, or the phone " +
+                                "changing its USB configuration",
+                        )
                     } else if (path == null && port == null) {
                         // Nothing was carrying, so there is no link to end — but this insertion's
                         // consent flag must not survive it: with it set, the next insertion could no
@@ -221,8 +256,8 @@ internal class HiCarWiredLink(
                     tried.remove(device.deviceName)
                     if (owned) {
                         onLog(
-                            "wired: the port is free; a phone plugged back in is driven again " +
-                                "with a fresh car-info block",
+                            "wired: the port is free; a phone that appears again is driven with a " +
+                                "fresh car-info block",
                         )
                     }
                 }
@@ -265,6 +300,7 @@ internal class HiCarWiredLink(
         // Keep the alias in step with the wired switch: it is what lets the system grant the cable's
         // permission without a dialog, and what stops it being offered when the cable is off.
         HiCarWiredAttach.setEnabled(appContext, HiCarWiredSettings.enabled(appContext))
+        networkWatch.start(appContext)
         Thread({ pollPort() }, "hicar-usb-poll").apply { isDaemon = true }.start()
     }
 
@@ -308,6 +344,7 @@ internal class HiCarWiredLink(
         if (closed) return
         closed = true
         runCatching { appContext.unregisterReceiver(receiver) }
+        networkWatch.stop()
         teardown("the receiver stopped")
     }
 
@@ -526,11 +563,70 @@ internal class HiCarWiredLink(
      * connects to nothing, with no error on either side.
      */
     private fun switchToNcm(device: UsbDevice): Boolean {
-        val usb = manager ?: return false
-        if (!maySpendThisPlug(device)) return false
+        var target = device
+        var rounds = 0
+        while (!closed) {
+            rounds++
+            when (val outcome = trySwitch(target)) {
+                is Switch.Found -> {
+                    onLog(
+                        "wired: the phone switched to the NCM layout${describe(outcome.device)} — " +
+                            label(phoneMode(outcome.device)),
+                    )
+                    port?.close()
+                    port = null
+                    portOn = null
+                    return openAndRun(outcome.device)
+                }
+
+                is Switch.Moved -> {
+                    val next = outcome.device
+                    if (next == null || rounds >= SWITCH_ROUNDS) {
+                        onLog(
+                            "wired: the phone left the NCM layout" +
+                                (
+                                    next?.let {
+                                        " and came back as ${it.deviceName}, which is still not NCM"
+                                    } ?: ""
+                                    ) +
+                                "; this insertion is not tried again",
+                        )
+                        return false
+                    }
+                    onLog(
+                        "wired: the phone re-enumerated as ${next.deviceName} while the switch was in " +
+                            "flight; the block goes to that one instead of waiting out the " +
+                            "${SWITCH_WAIT_MS / 1000}s for the device that left",
+                    )
+                    // Claimed here so the once-a-second port poll does not start a second switch on
+                    // the same device while this one is still running.
+                    tried.add(next.deviceName)
+                    target = next
+                }
+
+                Switch.TimedOut -> {
+                    val usb = manager
+                    onLog(
+                        "wired: the phone did not re-enumerate as NCM within ${SWITCH_WAIT_MS / 1000}s; " +
+                            "the port now shows " +
+                            (usb?.let { portLayouts(it) } ?: "nothing this app can read"),
+                    )
+                    return false
+                }
+
+                Switch.Refused -> return false
+            }
+        }
+        return false
+    }
+
+    /** One send-and-wait attempt, against one device. */
+    private fun trySwitch(device: UsbDevice): Switch {
+        val usb = manager ?: return Switch.Refused
+        if (!maySpendThisPlug(device)) return Switch.Refused
         val connection = runCatching { usb.openDevice(device) }.getOrNull() ?: run {
             onLog("wired: could not open ${device.deviceName}; another app may hold it")
-            return false
+            return Switch.Refused
         }
         val packet = carInfo()
         // Devices that were already in the NCM layout before this switch: the phone's new device must
@@ -557,29 +653,77 @@ internal class HiCarWiredLink(
             onLog("wired: car info ${packet.size} bytes -> $sent (address $hostAddress:$controlPort)")
             if (sent != packet.size) {
                 onLog("wired: the phone did not take the switch request (expected ${packet.size} bytes)")
-                return false
+                return Switch.Refused
             }
             insertion.spent(device.deviceName)
             onLog(
                 "wired: waiting for the phone to appear as CDC-NCM " +
                     "(same product id, plus a class 2/13 control interface and a class 10 data one)",
             )
-            val match = awaitNcm(usb, stale, SWITCH_WAIT_MS)
-            if (match == null) {
-                onLog(
-                    "wired: the phone did not re-enumerate as NCM within ${SWITCH_WAIT_MS / 1000}s; " +
-                        "the port now shows ${portLayouts(usb)}",
-                )
-                return false
-            }
-            onLog("wired: the phone switched to the NCM layout${describe(match)} — ${label(phoneMode(match))}")
-            port?.close()
-            port = null
-            portOn = null
-            return openAndRun(match)
+            return awaitSwitch(usb, stale, device.deviceName, SWITCH_WAIT_MS)
         } finally {
             runCatching { connection.close() }
         }
+    }
+
+    /**
+     * Waits for the device the block went to, or for whatever replaced it.
+     *
+     * The decision per snapshot is [HiCarCableSwitch]'s; this only owns the clock, the sleep and the
+     * finding of the `UsbDevice` object that goes with a name.
+     */
+    private fun awaitSwitch(
+        usb: UsbManager,
+        stale: Set<String>,
+        source: String,
+        waitMillis: Long,
+    ): Switch {
+        val deadline = System.currentTimeMillis() + waitMillis
+        var goneAt = 0L
+        while (!closed) {
+            val now = System.currentTimeMillis()
+            val present = runCatching { usb.deviceList.values.toList() }.getOrNull().orEmpty()
+            val snapshot = present.map {
+                val mode = phoneMode(it)
+                HiCarCableSwitch.Device(
+                    name = it.deviceName,
+                    ncm = mode == PhoneMode.NCM,
+                    phone = mode != PhoneMode.NOT_A_PHONE,
+                )
+            }
+            when (val verdict = HiCarCableSwitch.look(source, stale, snapshot)) {
+                is HiCarCableSwitch.Verdict.Found ->
+                    present.firstOrNull { it.deviceName == verdict.name }?.let { return Switch.Found(it) }
+
+                is HiCarCableSwitch.Verdict.Moved -> {
+                    if (verdict.name != null) {
+                        present.firstOrNull { it.deviceName == verdict.name }
+                            ?.let { return Switch.Moved(it) }
+                    }
+                    // Gone with nothing to take its place yet: the phone is probably mid-enumeration,
+                    // so it gets [MOVE_WAIT_MS] to finish before this side gives up on the insertion.
+                    if (goneAt == 0L) goneAt = now
+                    if (now - goneAt >= MOVE_WAIT_MS) return Switch.Moved(null)
+                }
+
+                HiCarCableSwitch.Verdict.Waiting -> goneAt = 0L
+            }
+            if (now >= deadline) break
+            Thread.sleep(SWITCH_POLL_MILLIS)
+        }
+        return Switch.TimedOut
+    }
+
+    /** What one switch attempt produced. */
+    private sealed interface Switch {
+        data class Found(val device: UsbDevice) : Switch
+
+        /** The device the block went to left; [device] is what replaced it, when anything has. */
+        data class Moved(val device: UsbDevice?) : Switch
+
+        object TimedOut : Switch
+
+        object Refused : Switch
     }
 
     /**
@@ -793,23 +937,6 @@ internal class HiCarWiredLink(
     }
 
     /**
-     * Polls for the device that came back in the NCM layout.
-     *
-     * A device that was already in that layout before the switch is skipped ([stale]): the phone's
-     * new object has a new name, so name is enough, and it avoids reading `serialNumber` — which
-     * throws for a device that is not authorised yet, and that is exactly the device being waited for.
-     */
-    private fun awaitNcm(usb: UsbManager, stale: Set<String>, waitMillis: Long): UsbDevice? {
-        val deadline = System.currentTimeMillis() + waitMillis
-        while (System.currentTimeMillis() < deadline && !closed) {
-            val devices = runCatching { usb.deviceList.values.toList() }.getOrNull().orEmpty()
-            devices.firstOrNull { it.deviceName !in stale && phoneMode(it) == PhoneMode.NCM }?.let { return it }
-            Thread.sleep(250)
-        }
-        return null
-    }
-
-    /**
      * The 91-byte car-info block.
      *
      * Field offsets are from the stock stack (`com.huawei.nearby.c.e`): magic, length, three fixed
@@ -905,20 +1032,13 @@ internal class HiCarWiredLink(
      * same cable, with different framing and no NCM descriptors — naming it stops the next reader
      * from reading "the switch failed" when the phone did switch, just to something else.
      */
-    private fun layoutKind(device: UsbDevice): String {
-        val interfaces = (0 until device.interfaceCount).map { device.getInterface(it) }
-        return when {
-            interfaces.any { it.interfaceClass == CLASS_COMM && it.interfaceSubclass == SUBCLASS_NCM } ->
-                "CDC-NCM"
-            interfaces.any { it.interfaceClass == CLASS_WIRELESS } ->
-                "RNDIS (wireless-controller class), which this driver cannot carry"
-            interfaces.any { it.interfaceClass == CLASS_COMM } ->
-                "CDC but not NCM (no subclass 0x0d interface)"
-            interfaces.any { it.interfaceClass == CLASS_CDC_DATA } ->
-                "CDC data only, no control interface"
-            else -> "vendor-specific"
-        }
-    }
+    private fun layoutKind(device: UsbDevice): String =
+        HiCarPortLayout.describe(
+            (0 until device.interfaceCount).map {
+                val item = device.getInterface(it)
+                item.interfaceClass to item.interfaceSubclass
+            },
+        )
 
     /**
      * Every Huawei device on the port, with its layout.
@@ -1034,9 +1154,25 @@ internal class HiCarWiredLink(
         private const val CONTROL_TIMEOUT_MS = 2000
         private const val SWITCH_WAIT_MS = 15_000L
 
+        /**
+         * How many times a phone that keeps re-enumerating is driven again before this side stops.
+         *
+         * 2026-12-10 22:02 needed three enumerations to reach the NCM layout; two of them were the
+         * phone reacting to a block that arrived too late to be acted on. Three is enough to cover
+         * the observed pattern and small enough not to hammer a phone that refuses.
+         */
+        private const val SWITCH_ROUNDS = 3
+
+        /** How long a device that left gets to come back before its insertion is written off. */
+        private const val MOVE_WAIT_MS = 3_000L
+
+        private const val SWITCH_POLL_MILLIS = 250L
+
+        /** How soon after a link's own detach a returning device is taken as the same phone. */
+        private const val MODE_CHANGE_WINDOW_MS = 10_000L
+
         private const val CLASS_COMM = 2
         private const val CLASS_CDC_DATA = 10
-        private const val CLASS_WIRELESS = 0xE0
         private const val SUBCLASS_NCM = 13
 
         private val MODEL = Regex("^[0-9A-Fa-f]{8}$")

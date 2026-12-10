@@ -1,3 +1,38 @@
+# 1.1.1 — the wired link's own diagnosis
+
+The cable session of 2026-12-10 22:02 ended by itself, recovered after a re-plug, and this tree
+called it "the cable was unplugged". It was not: the phone closed the video socket, told the control
+channel it was leaving, ended the audio session and reverted its USB configuration. A real pull
+leaves the opposite trace — the detach comes first and the socket errors follow. Two events, two
+signatures, and the log stated the one thing it could not see.
+
+- **The wait was for a device that had already gone.** `awaitNcm` only asked "is there an NCM
+  device that was not there before?". Four seconds into the wait the phone left the port, came back
+  twice, and the car-info block that would have restored it sat in the queue behind a fifteen-second
+  timer. `HiCarCableSwitch` now also answers "is the device the block went to still there?", so the
+  wait ends when its subject does and the block goes to the device that replaced it. Three rounds at
+  most, three seconds for a replacement to appear. Recovery from ~20 s to a few seconds.
+
+- **A detach is not a cable.** It says what is known — the device this link was built on left the
+  port — and the attach that follows says which of the two it was: a phone that comes back outside
+  the NCM layout changed its own configuration.
+
+- **`06/01/01 + 08/06/50` is PTP and mass storage**, not "vendor-specific". The old word sent the
+  next reader looking for a protocol the phone never spoke. `HiCarPortLayout` names the layouts it
+  knows and prints numbers for the ones it does not.
+
+- **Network changes are visible now.** The first question after that log was "was the phone's
+  hotspot just connected?", and nothing in this app watched `ConnectivityManager`, so the answer was
+  unknowable. `HiCarNetworkWatch` logs default-network transitions (no behaviour change: the tunnel
+  routes only 192.168.66.0/24).
+
+- **Unreadable phone messages keep their bytes.** `module 3, type 0xFFFFFFFF, command 105` was
+  logged as "ignored" and the four bytes that may have said why were dropped. Up to 16 bytes now go
+  in as hex.
+
+16 new cases (`HiCarCableSwitchTest` 7, `HiCarPortLayoutTest` 9). 451 total (shared 408, common 43).
+Version 1.1.1 / 76.
+
 # 1.1.0 — 2026-12-10
 
 Both lines of work below are merged into `main` and released as 1.1.0. This section is a read of the

@@ -571,6 +571,21 @@ internal class HiCarAudioSink(
                         "$channelCount channel(s), $channel",
                 )
             }
+            if (route == HiCarAudioRoute.CALL || route == HiCarAudioRoute.RINGTONE) {
+                // A call the phone carries over HiCar is invisible in the protocol: it arrives as
+                // usage 2 on a lane the driver never chose, and whether it is audible depends on a
+                // stream this app did not pick. 2026-12-10 22:02 had such a call with nothing in the
+                // log saying which stream it landed on, so the facts that decide audibility go here.
+                val volume = manager?.let { audio ->
+                    val current = runCatching { audio.getStreamVolume(stream) }.getOrDefault(-1)
+                    val max = runCatching { audio.getStreamMaxVolume(stream) }.getOrDefault(-1)
+                    if (current >= 0 && max > 0) "system volume $current/$max" else "system volume unreadable"
+                } ?: "no AudioManager"
+                onLog(
+                    "audio: ${route.name.lowercase()} lane on $channel, $volume — the phone is sending " +
+                        "this lane to this car",
+                )
+            }
         }
 
         /** The channel this lane belongs on right now; see [HiCarAudioSettings.streamForMedia]. */

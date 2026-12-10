@@ -389,3 +389,85 @@ wired: car info 91 bytes -> 91 (address 192.168.66.190:4005)
 之后手机重新枚举成 NCM（`/001/030`）并建起第二个会话，手机地址变成 `192.168.66.54`。
 **「拔线后必须杀掉应用才能重连」这一条到此为止**；日志里没有出现 `holding the car-info block`，
 说明这一次重插的间隔已经超过手机的复位时间，走的是「新插入立即发」那条分支。
+
+## 八、2026-12-10 22:02：手机自己退出了 NCM，我们却把它记成了"拔线"
+
+这份日志（`hicar-log-20261210-220215.txt`，1.0.6 / 74）里，有线会话在 1 分 15 秒左右自己断了，
+重插之后恢复。当时的判断是"线接触不良"，那是错的。
+
+### 8.1 两次 detach 的行序正好相反，这就是判据
+
+**手机退出（这次）**：
+
+```
+HiSight: video receive ended (SocketException)
+HiSight: session ended (Software caused connection abort)
+DMSDP: module 3, type 110, 1 byte
+DMSDP: module 3, type 0xFFFFFFFF, 命令 105, 4 bytes
+DMSDP: SET_PARAMETER, 31 bytes
+speaker: the phone ended the audio session
+USB: device detached (001/007, 3 接口 02/0d/00, 0a/00/01, 0a/00/01)
+```
+
+视频 socket 断了之后**还能收到手机的三条 DMSDP 消息**，最后一条是手机主动结束音频会话。
+线要是拔了，这些消息根本到不了。所以顺序是：手机关视频 → 发通知 → 结束音频 → **最后**才退
+USB 配置（3 接口 NCM → 2 接口 PTP+存储），退配置必然重新枚举，于是我们看到 detach。
+
+**真正拔线（同一份日志末尾）**：
+
+```
+USB: device detached (001/010, 3 接口 …)
+wired: stopped …
+HiSight: session ended (SocketException)
+HiSight: video receive ended (SocketException)
+```
+
+detach 在最前，socket 错误全在后面。**行序就是判据，不需要猜。**
+
+### 8.2 为什么恢复花了二十秒
+
+| 时间点 | 发生了什么 |
+| --- | --- |
+| 302 | 手机退配置，detach |
+| 313 | 手机自己回来（008，PTP+存储） |
+| 316 | 我们发 car info，开始等 NCM |
+| 322 | 008 又消失（手机还在切） |
+| 324 | 手机以 009 回来 |
+| 332 | **等满 15 秒**才超时 |
+| 334 | 这时才给 009 发 car info |
+| 337 | 手机切到 NCM（010），恢复 |
+
+根因是 `awaitNcm` 只问"有没有新的 NCM 设备"，**不问"我等的那台还在不在"**。008 在 322 就没了，
+它照样把唯一的载体线程占满 15 秒；009 的 car info 排在这 15 秒后面（`the carrier is busy; this step
+is queued until it is free`）。**第一次 car info 白等，第二次才生效。**
+
+### 8.3 1.1.1 改了什么
+
+- **`HiCarCableSwitch` + `awaitSwitch`**：每次看总线时，除了"有没有新的 NCM"，还判断"发块的那台还在不在"。
+  不在就立刻换到接替它的设备，而不是等满 15 秒。最多三轮（`SWITCH_ROUNDS = 3`），
+  给接替者 3 秒出现的时间（`MOVE_WAIT_MS`）。这套判断是纯函数，7 条单测覆盖。
+- **detach 不再断言拔线**：改为陈述证据——"这条链路赖以建立的设备离开了端口：拔线，或手机换了 USB 配置"。
+  紧接着的 attach 如果是非 NCM，会补一句"所以是手机改了 USB 配置，不是线动了"。
+- **`HiCarPortLayout`**：`06/01/01 + 08/06/50` 现在说成 "PTP and mass storage (the phone's normal USB
+  mode, not switched)"，不再笼统叫 "vendor-specific"（9 条单测）。
+- **`HiCarNetworkWatch`**：有线在跑时记录默认网络变化（`net: the default network is now Wi-Fi …`）。
+  22:02 之后第一个疑问是"是不是车机刚连上手机热点"，而日志里没有任何网络事件，无法排除。
+- **未知设备消息留指纹**：`module 3 type 0xFFFFFFFF` 这类读不懂的消息，现在会带上命令号与
+  最多 16 字节的十六进制（`device command 105, 4 bytes; no decoder in this build [6e 01 03 00]`）。
+  手机退出时那条 4 字节很可能就是原因码，以前被记成 "ignored" 丢掉了。
+
+### 8.4 下一次读这份日志
+
+恢复应该长这样，从手机消失到重新握手在 2–3 秒内：
+
+```
+USB: device detached (…) — the device this link was built on left the port …
+wired: it came back in the PTP and mass storage layout, so it was the phone changing its USB configuration
+wired: car info 91 bytes -> 91
+wired: the phone re-enumerated as /001/009 while the switch was in flight; the block goes to that one …
+wired: the phone switched to the NCM layout (…) — already CDC-NCM
+cable: control channel connected (peer 192.168.66.x); connectId sent
+```
+
+如果看到 `the phone left the NCM layout and came back as …, which is still not NCM`，说明手机退出后
+不再接受第二次邀请——那就真的只能拔插，这条结论要写进 README 的已知限制，而不是继续猜。
