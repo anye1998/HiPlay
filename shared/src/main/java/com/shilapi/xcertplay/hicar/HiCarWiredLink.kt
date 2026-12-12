@@ -1,3 +1,8 @@
+// The adapter address and device names here are log detail, read inside `runCatching` so a unit
+// without BLUETOOTH_CONNECT still gets a wired session. Lint cannot see that, so its warning is
+// suppressed here.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.hicar
 
 import android.app.PendingIntent

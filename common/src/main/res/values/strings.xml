@@ -124,7 +124,7 @@
     <string name="export_saving">保存中…</string>
     <string name="export_saved_private">已保存到应用私有目录，点「分享」取出</string>
     <string name="export_saved_path">已保存到 %1$s</string>
-    <string name="export_saved_downloads">已保存到 Downloads/DiPlay/%1$s</string>
+    <string name="export_saved_downloads">已保存到 Downloads/HiPlay/%1$s</string>
     <string name="export_failed">导出失败：%1$s</string>
     <string name="share_chooser">分享 HiCar 日志</string>
     <string name="export_no_app">没有应用接受这次分享；文件仍在保存位置</string>

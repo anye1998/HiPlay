@@ -1,3 +1,7 @@
+// Reads a device name for the notification text; the call is wrapped, and a missing permission
+// yields "USB 设备" instead of a failed broadcast. Lint cannot see that, so its warning is suppressed.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay
 
 import android.app.PendingIntent

@@ -27,12 +27,13 @@ internal object DiagnosticExportStore {
     )
 
     /**
-     * Saves to the visible Downloads/DiPlay folder whenever the head unit allows it, so the
+     * Saves to the visible Downloads/HiPlay folder whenever the head unit allows it, so the
      * report can be reached from a file manager or USB. Order:
      *  1. Android 10+: MediaStore Downloads (no permission needed).
-     *  2. Direct file in public Downloads/DiPlay: Android 11+ allows it without permission;
-     *     Android 9 needs WRITE_EXTERNAL_STORAGE. Some DiLink builds lack a working
-     *     MediaStore Downloads provider, so this also covers Android 11+ when step 1 fails.
+     *  2. Android 9 and older: a direct file in public Downloads/HiPlay, which needs
+     *     WRITE_EXTERNAL_STORAGE. Scoped storage from Android 10 on refuses a direct `File` write
+     *     to that folder without MANAGE_EXTERNAL_STORAGE, so the path is not even attempted there;
+     *     MediaStore is the only route and this app does not ask for an all-files permission.
      *  3. App-specific external storage (Android/data/<package>, hidden on many head units).
      *  4. Internal app storage, shared through the report viewer.
      */
@@ -88,9 +89,14 @@ internal object DiagnosticExportStore {
         }
     }
 
-    /** Android 11+ lets any app create files in Downloads; older versions need the permission. */
+    /**
+     * True only where a direct `File` write into the public Downloads folder can succeed: Android 9
+     * and older with the storage permission. From Android 10 the platform routes that folder through
+     * MediaStore and refuses `File` writes from apps that do not hold MANAGE_EXTERNAL_STORAGE, which
+     * this app deliberately never requests.
+     */
     fun canWritePublicDownloads(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
-        sdkInt >= Build.VERSION_CODES.R ||
+        sdkInt <= Build.VERSION_CODES.P &&
             context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /**
@@ -98,22 +104,22 @@ internal object DiagnosticExportStore {
      * the visible Downloads folder. Android 10+ saves there through MediaStore without asking.
      */
     fun needsStoragePermission(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
-        sdkInt < Build.VERSION_CODES.Q && !canWritePublicDownloads(context, sdkInt)
+        sdkInt <= Build.VERSION_CODES.P && !canWritePublicDownloads(context, sdkInt)
 
     @Suppress("DEPRECATION")
     fun publicDownloadsDirectory(): File =
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "DiPlay")
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HiPlay")
 
     internal fun saveToPublicDownloads(context: Context, fileName: String, report: String): SavedReport {
         val directory = publicDownloadsDirectory()
-        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Downloads/DiPlay is unavailable")
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Downloads/HiPlay is unavailable")
         val base = fileName.removeSuffix(".txt")
         var file = File(directory, fileName)
         var copy = 1
         while (file.exists()) file = File(directory, "$base-${copy++}.txt")
         try {
             file.writeText(report, Charsets.UTF_8)
-            if (file.length() == 0L && report.isNotEmpty()) throw IOException("Downloads/DiPlay did not keep the report")
+            if (file.length() == 0L && report.isNotEmpty()) throw IOException("Downloads/HiPlay did not keep the report")
         } catch (error: Exception) {
             file.delete()
             throw error
@@ -126,8 +132,8 @@ internal object DiagnosticExportStore {
             FileProvider.getUriForFile(context, "${context.packageName}.diagnostic-reports", file)
         } catch (error: IllegalArgumentException) {
             // Some storage layouts resolve Downloads outside the provider's external root.
-            // Share a private copy instead; the visible file in Downloads/DiPlay stays.
-            Log.w(TAG, "Downloads/DiPlay is not shareable through the provider; sharing a private copy", error)
+            // Share a private copy instead; the visible file in Downloads/HiPlay stays.
+            Log.w(TAG, "Downloads/HiPlay is not shareable through the provider; sharing a private copy", error)
             privateShareCopy(context, fileName, report)
         }
         return SavedReport(uri, savedPath = file.absolutePath)
@@ -146,7 +152,7 @@ internal object DiagnosticExportStore {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DiPlay")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/HiPlay")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

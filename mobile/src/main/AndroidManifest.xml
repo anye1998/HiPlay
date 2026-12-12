@@ -10,7 +10,7 @@
         android:roundIcon="@drawable/ic_hicar"
         android:supportsRtl="true"
         android:resizeableActivity="true"
-        android:theme="@style/Theme.Xcertplay">
+        android:theme="@style/Theme.HiPlay">
 
         <meta-data
             android:name="android.allow_multiple_resumed_activities"

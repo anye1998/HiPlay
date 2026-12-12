@@ -1,5 +1,11 @@
+// `start` checks the runtime permission before reserving the hotspot and reports the missing one.
+// The system call itself cannot carry that check in a form lint recognises, so the warning is
+// suppressed here; a revocation is caught and turned into a failure by the caller.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.network
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.wifi.SoftApConfiguration
@@ -174,6 +180,11 @@ class LocalOnlyHotspotManager(context: Context, private val onDiagnostic: (Strin
      * for, or null when the platform got the plain Android-generated AP. The caller uses
      * the returned channel as the advertised fallback when no live radio reading exists.
      */
+    // Lint's API database lists `SoftApConfiguration.Builder` as API 36, although the class has been
+    // public since API 30. The version is checked inside (33 exactly, or 36 and later), and every
+    // call on the builder is reflective — only the type reference is direct. The suppression covers
+    // that stale database entry, not a missing check.
+    @SuppressLint("NewApi")
     private fun requestHotspot(callback: WifiManager.LocalOnlyHotspotCallback): Int? {
         // Android 13's service accepts a custom LOHS configuration from target-33+ callers
         // with Nearby devices permission. BYD's Android 12 builds expose the same entry

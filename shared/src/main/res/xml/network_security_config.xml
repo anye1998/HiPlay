@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext is refused by default (the platform policy from Android 9 on), except for loopback:
+  that is the only place this app can ever see an HTTP URL, e.g. a page served by a companion tool
+  on the head unit itself.
+
+  The HiCar protocol does not depend on this file: control, audio and video all run on raw sockets,
+  which never consult it. Adding a host here is a decision, not a convenience.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

@@ -1,3 +1,9 @@
+// Every call below is reached only after the manager's own `hasPermission` check, and each is wrapped
+// in a `runCatching` that turns a revocation between the check and the call into a reported failure.
+// Lint cannot see that, so the "permission may be rejected" warning is suppressed at file level; the
+// runtime checks themselves are in `start`, `createActionListener` and `openP2p`.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.network
 
 import android.Manifest

@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.hicar
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import java.io.IOException
@@ -99,6 +100,14 @@ class HiCarVideoSink(
         // usable surface left, so leaving it alive would leak one texture per failed start.
         ownedTexture?.let { runCatching { it.release() } }
         ownedTexture = null
+        // `SurfaceTexture(boolean)` — a texture with no GL context behind it — was added in API 26.
+        // Android 7.x has no equivalent, and calling it there is a `NoSuchMethodError` at the first
+        // frame rather than a picture. Such a unit keeps working without video: the display service
+        // is simply not announced, and the window path in `attach` takes over on any version.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            onLog("video: this Android version has no detached texture; the display service is not announced")
+            return false
+        }
         return try {
             val created = SurfaceTexture(false)
             created.setDefaultBufferSize(outputWidth, outputHeight)
@@ -313,7 +322,8 @@ class HiCarVideoSink(
         running = false
         decoded = false
         worker?.let { thread ->
-            runCatching { thread.join(300) }
+            runCatching { thread.interrupt() }
+            runCatching { thread.join(CLOSE_JOIN_MILLIS) }
             worker = null
         }
         codec?.let { decoder ->
@@ -331,6 +341,9 @@ class HiCarVideoSink(
         const val MIME = "video/avc"
         const val MAX_ACCESS_UNIT = 2 * 1024 * 1024
         const val QUEUE_FRAMES = 8
+
+        /** The longest a stopping session waits for the decode thread; see [releaseCodec]. */
+        const val CLOSE_JOIN_MILLIS = 80L
 
         /** True when the access unit carries only SPS/PPS and should not be presented. */
         fun onlyConfig(data: ByteArray): Boolean {

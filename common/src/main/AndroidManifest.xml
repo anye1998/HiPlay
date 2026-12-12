@@ -10,6 +10,15 @@
          with a full-screen intent still gets the driver into the receiver with one tap. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- The integration entry (`…action.HICAR_HOST`) is now closed to anything not signed with this
+         key: an open, exported activity with a custom action let any app on the head unit raise the
+         receiver and take the screen while the driver was using something else. The launcher entries
+         below carry no permission, so nothing the driver does changes. -->
+    <permission
+        android:name="${applicationId}.HICAR_HOST"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.HICAR_HOST" />
+
     <application>
         <!-- Reports exported from the settings page: a report is shared as a content:// URI, and the
              authority stays separate so a merged manifest cannot widen the exposed paths. -->
@@ -25,20 +34,30 @@
 
         <!-- The whole app: setup page, session page and settings page in one activity. A settings
              activity of its own would pause this one, and a paused surface is where the mirrored
-             picture goes black. -->
+             picture goes black. Not exported: everything that legitimately starts it lives in this
+             package (the receiver, the settings doorway, the two aliases), and same-UID starts do not
+             consult `exported`. -->
         <activity
             android:name="com.shilapi.xcertplay.HiCarHostActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:configChanges="density|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:resizeableActivity="true"
             android:screenOrientation="fullSensor"
-            android:theme="@style/Theme.Xcertplay">
+            android:theme="@style/Theme.HiPlay" />
+
+        <!-- The integration entry. An alias, so the permission applies to this door only: an app
+             signed with this key may still raise the receiver, anything else is refused. -->
+        <activity-alias
+            android:name="com.shilapi.xcertplay.HiCarHostEntryAlias"
+            android:exported="true"
+            android:permission="${applicationId}.HICAR_HOST"
+            android:targetActivity="com.shilapi.xcertplay.HiCarHostActivity">
             <intent-filter>
                 <action android:name="com.shihab.diplay.action.HICAR_HOST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <!-- Optional: presses "允许" on the system's USB permission dialog, which is the one step of
              a wired connection that has no API. Disabled until the driver turns it on in

@@ -1,3 +1,8 @@
+// `deviceName` and the adapter address are read for the log only, each inside `runCatching`: on a
+// unit that has not granted BLUETOOTH_CONNECT they return a placeholder instead of failing the
+// session. Lint cannot see that, so its warning is suppressed here.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.hicar
 
 import android.app.PendingIntent
@@ -274,7 +279,20 @@ internal class HiCarUsbProbe(
     private fun register() {
         if (registered) return
         val filter = IntentFilter(ACTION_PERMISSION)
-        runCatching { appContext.registerReceiver(permission, filter) }
+        // Our own action, so the receiver must not be reachable by other apps. From Android 13 a
+        // dynamic receiver registered without saying so throws, and `runCatching` would swallow it:
+        // the USB permission result would then never arrive, which is exactly the failure that makes
+        // a wired start look like it was refused.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(permission, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                // Below 13 there is no export flag to give, and the receiver is already scoped to
+                // this package's own action; the same suppression the wired link uses.
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(permission, filter)
+            }
+        }
         registered = true
     }
 

@@ -1,84 +1,81 @@
 # AGENTS.md
 
-Instructions for coding agents that work on DiPlay.
+Instructions for coding agents that work on **HiPlay** — an Android head-unit app that plays the
+"car" side of a Huawei HiCar session.
 
-## Checks
+## What this repository is
 
-Run the CI command from `.github/workflows/android.yml` before you report a change as done:
+| Module | Gradle path | Contents |
+| --- | --- | --- |
+| `mobile` | `:mobile` | The APK shell: `applicationId = com.anye1998.hiplay`, version, signing, launcher aliases, release check |
+| `common` | `:common` | Receiver screen (`HiCarHostActivity`), settings screen (`HiCarSettingsScreen`), diagnostics, USB attach receiver |
+| `shared` | `:shared` | Protocol and devices: RFCOMM/HiChain client, TCP control, DMSDP, HiSight/RTSP video, audio lanes, Wi-Fi P2P / local-only hotspot, the user-space NCM path, `src/main/jni` |
+| `hicar-auth` | `:hicar-auth` | Native HiChain engine (`libhicarauth.so`), fetched from `scripts/fetch-hichain-sources.py`; degrades to "engine unavailable" when absent |
 
-```sh
-./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :home:testDebugUnitTest \
-  :mobile:lintDebug :home:lintDebug :maphost:lintDebug \
-  :mobile:assembleDebug :home:assembleDebug :maphost:assembleDebug
+There is no demo app and no `samples/` module. If a document mentions `samples`, `home`, `maphost`,
+`automotive` or `DiPlayActivity`, it is stale.
+
+## Checks before reporting a change as done
+
+```bash
+./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest \
+          :shared:lintDebug :common:lintDebug :mobile:lintDebug \
+          :mobile:assembleDebug
 ```
 
-Set `ANDROID_HOME` or `local.properties` if Gradle cannot find the SDK.
+- All three modules must lint clean. `:mobile` alone is useless as a gate: it contains only the
+  manifest, so it always reports "No issues found".
+- The checkout path **must not contain a space**: `shared/src/main/jni` is built by ndk-build, which
+  rejects spaces in `APP_BUILD_SCRIPT`. `settings.gradle.kts` fails fast with that sentence.
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` (or `local.properties`) must point at an SDK with platform 37,
+  build-tools 36 and NDK 28.2.
+
+## Invariants that must not be "cleaned up"
+
+1. **The signing identity is part of the product.** Android derives the app UID from the signature and
+   the HiChain keystore (`app_hicar-huks`) is encrypted against that UID. Re-signing with a different
+   key makes every existing pairing fail (`HC_VERIFY_PROOF_FAILED`). Never add a `signingConfig` that
+   replaces the debug key, never set `signingConfig = null`, and never rename `applicationId`.
+2. **No HTTP.** Every channel is a raw TCP/UDP socket. `network_security_config.xml` refuses cleartext
+   except loopback; adding a host there is a product decision, not a convenience.
+3. **No `usesCleartextTraffic`.** It never applied to raw sockets and only lowered the app's posture.
+4. **`HiCarHostActivity` stays `exported="false".`** The launcher, USB attach alias, settings doorway and
+   `HiCarUsbAttachReceiver` all live in this package (same UID, so `exported` is not consulted). The
+   `…action.HICAR_HOST` integration door is a separate alias guarded by the signature permission
+   `${applicationId}.HICAR_HOST`.
+5. **A permission check precedes every privileged Bluetooth/Wi-Fi call**, and the call itself is inside
+   `runCatching`. That is why several files carry `@file:Suppress("MissingPermission")`; do not remove
+   the suppression without replacing the runtime check.
+6. **Dynamic receivers need the export flag from Android 13 on** (`Context.RECEIVER_NOT_EXPORTED`,
+   guarded by `SDK_INT >= TIRAMISU`). A receiver registered for an own action without it throws, and
+   `runCatching` then hides a feature that silently never works.
+7. **Nothing on the stop path may block the main thread.** `close()` on the audio lanes and the video
+   sink interrupts and joins with a short bound (80 ms); a longer wait is an ANR on a slow head unit.
+8. **minSdk is 24, but not everything exists there.** `SurfaceTexture(boolean)`, LocalOnlyHotspot and
+   `Process.waitFor(timeout)` are API 26. Guard them with `Build.VERSION.SDK_INT`, degrade with a log
+   line, and never let a `NoSuchMethodError` be the first symptom.
+9. **Shared mutable state that crosses threads is `@Volatile`.** The controller's fields are read by the
+   screen, the media threads and the stop path; a missing marker shows up as "sometimes the link does
+   not come up", which is not reproducible later.
 
 ## Adding or moving a setting
 
-The Settings screen is grouped by driver goal, not by implementation.
-`SettingsCategory`, `SettingsSection` and `SettingsInformationArchitecture` at the top of
-`common/src/main/java/com/shilapi/xcertplay/DiPlayActivity.kt` define the groups.
-`SettingsLayoutPolicyTest` fails when a section has no category or has more than one.
+The settings screen is one Compose file, `common/src/main/java/com/shilapi/xcertplay/HiCarSettingsScreen.kt`.
+`SettingsSection` (there, around the `enum class`) is the list of cards; `HiCarSettingsScreen()` renders
+them. A card belongs to exactly one group, and the group titles come from string resources.
 
-### Choose the category
+1. Add the card as a new `SettingsSection` entry and render it in the same order the enum declares.
+2. Every string goes into `common/src/main/res/values/strings.xml`. The default copy is Simplified
+   Chinese on purpose; there are no `values-xx` folders for `common`, so do not invent one.
+3. A setting that only takes effect at the next connection must say so in its description.
+4. Prefer the existing helpers (row, switch row, button row) over new layout primitives; spacing and
+   corner radius come from the constants at the top of the file.
 
-Ask which goal the driver has when they look for the setting. Use the first row that fits.
+## Where to look
 
-| Category | Put a setting here when it controls… | Examples |
-| --- | --- | --- |
-| Connection | how the iPhone connects and how DiPlay starts | connection setup, connect on open, start with the car, USB permissions, car hotspot automation, iPhone choice, Android permissions |
-| Display | how CarPlay looks on the head-unit screen | day/night mode, picture, size, resolution, frame rate, dock, system bars, multi-window resolution |
-| Audio | what the driver hears | media and navigation streams, music buffer |
-| Navigation | location and turn-by-turn guidance | location to iPhone, BYD HUD and cluster guidance |
-| Vehicle | how CarPlay fits this car and its driver | driving side, wheel keys (Siri, BYD joystick and map zoom), car button, gestures that conflict with the head unit |
-| Diagnostics | troubleshooting evidence | diagnostic reports |
-| Advanced | experimental, firmware-specific or risky behavior | dashboard map, split screen, screen rotation, side panel, HEVC video, audio focus, audio channel mapping, buffered music, vehicle data |
-| Overview | nothing new | see "Overview" below |
-
-A setting goes to Advanced when it is experimental, depends on specific firmware, or is an opt-in that can break sound, video or the connection on some head units.
-A control that fixes a common problem and is safe at its default (for example the audio stream choice) stays in its category.
-Exception: a gated control that only its own audience sees, and that completes an everyday goal, stays in that goal's category.
-Example: auto car hotspot needs ADB but appears only for car-hotspot users, so it is in Connection.
-
-Mark an experimental setting or card with the title suffix ` (experimental)`, never `· experimental`, a dash, or an `Experimental …` prefix.
-Each locale MUST use its existing form: `(تجريبي)`, `(experimental)`, `(sperimentale)`, `(экспериментально)`, `(експериментально)`, `(deneysel)`, `（实验性）`, `（實驗性）`, `（実験的機能）`, `(실험 기능)`.
-
-### Add the code
-
-1. To extend an existing card, add the control inside the `filteredSection(...)` block of a card in the correct category.
-2. For a new card, add a `SettingsSection` entry and map it to exactly one category in `SettingsInformationArchitecture.sectionsByCategory`.
-3. Build the new card with `filteredSection(content, SettingsSection.X, …)` inside `allSettingsSections()`.
-   A plain `section(...)` call there MUST NOT be used: it renders on every category page.
-4. A setting MUST NOT appear in two categories.
-   Overview quick settings are the only duplicates. They MUST use the same persistence as the full control. Overview SHOULD NOT have more than four quick settings.
-   A header shortcut MAY duplicate a Display setting when it uses the same persistence.
-5. If the change reconnects CarPlay or applies at the next connection, the description MUST say so.
-   A setting that only takes effect at the next connection MUST call `markReconnectNeeded()` after it saves.
-   This shows the "Reconnect now" bar. It MUST NOT drop a running session without the driver's consent.
-   Reconnect at once (`reconnectIfRunning()`) only after a dialog button that says "Apply and reconnect", or when the description says that the change reconnects CarPlay.
-6. Add each new string to `common/src/main/res/values/` and to every `values-xx` locale folder.
-   New Settings copy SHOULD use the `settings_` prefix. `SettingsTranslationsTest` fails when a `settings_*` string has no translation.
-7. A control that opens a choice uses `button()` with the text `"Title · Value"`.
-   That form renders as a setting row with the value and a chevron, and Search indexes the title.
-8. When you move a control between categories, update `AdaptiveSettingsUiTest.settingsLiveWhereDriversLookForThem`.
-
-### Overview
-
-Overview holds the connection status, links to the categories, quick settings, About and Language.
-Do not add a new setting to Overview. Add it to its category. Then promote it to quick settings only if drivers change it often.
-
-## Settings layout
-
-Spacing, size and shape in the Settings screen MUST come from one place.
-
-1. A gap between blocks MUST use a named dp constant, such as `SETTINGS_BLOCK_GAP_DP`.
-   A new literal gap value MUST NOT be added.
-2. A size MUST NOT be a pixel constant (`*_PX`). Use dp, and clamp to the available window width.
-   Test a menu or panel on a narrow window and on a high-density screen.
-3. Controls in one row MUST have the same height.
-   Corner radius MUST follow the control height. A new button MUST NOT set its own radius.
-4. Every `SettingsCategory` except Overview MUST have a link on Overview.
-   `AdaptiveSettingsUiTest.overviewLinksToEveryOtherCategory` checks this.
-5. A layout change MUST include compact and full screenshots with a large font scale.
-   Add an Arabic (right-to-left) screenshot when the change touches row alignment.
+- Protocol notes and measured sessions: `docs/HICAR_*.md`, `docs/OPENHC_COMPARISON.md`.
+- Release history: `CHANGELOG.md`, `docs/RELEASE-NOTES-NEXT.md`.
+- Android-side debugging: `scripts/hicar-live.sh` (pulls the newest report from
+  `/sdcard/Download/HiPlay`), `scripts/fetch-hichain-sources.py`.
+- CI: `.github/workflows/android.yml` (checks) and `android-release.yml` (tag builds; a release is only
+  published when it is signed).

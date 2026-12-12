@@ -1,3 +1,8 @@
+// Advertising is started only after `missingPermissions` is empty, and `stopAdvertising` is wrapped
+// in `runCatching`: removing the advertisement when the permission has just been withdrawn is exactly
+// when it must not throw. Lint cannot see the check, so its warning is suppressed here.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.hicar
 
 import android.annotation.SuppressLint

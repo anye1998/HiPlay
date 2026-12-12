@@ -58,7 +58,13 @@
         </intent>
     </queries>
 
-    <application android:usesCleartextTraffic="true">
+    <!-- Everything this app speaks is a raw TCP/UDP socket (control 4005/4006/4007, the audio UDP
+         stream, HiSight). `usesCleartextTraffic` never applied to those: it only governs components
+         that consult NetworkSecurityPolicy (HttpURLConnection, WebView, MediaPlayer). Since the app
+         makes no HTTP request at all, the blanket permission is removed and the platform default
+         (cleartext refused from Android 9 on) stands. Anything added later has to name its host in
+         res/xml/network_security_config.xml. -->
+    <application android:networkSecurityConfig="@xml/network_security_config">
         <!-- The TUN a wired session needs. Only the car's own subnet is routed into it; the service
              is not exported and is started by the receiver, never by anything else. -->
         <service

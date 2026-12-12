@@ -1,5 +1,79 @@
-# DiPlay next release notes
+# HiPlay 1.1.2（未发布）
 
-Changes through DiPlay 0.2.22 are documented in [0.2.22 release notes](RELEASE-NOTES-0.2.22.md). Measured checks are in [VALIDATION.md](VALIDATION.md). Device acceptance and remaining failure families are tracked in [connection reliability validation](CONNECTION_RELIABILITY.md).
+本轮没有协议改动，全部是稳定性、兼容性、体积与仓库治理。每条都注明依据，方便回查。
 
-No unreleased changes are recorded yet. Add future unreleased changes here.
+## 崩溃与卡顿
+
+- 音频 lane 表（`HiCarAudioSink` 的 `lanes`）原先是不加锁的 `LinkedHashMap`，`reset()` / `close()`
+  在无锁状态下遍历，而音频接收线程可能同时通过 `offer()` 新增 lane。这会在停止或失去焦点时抛
+  `ConcurrentModificationException`，而且抛在主线程的停止路径上。现在映射的读写统一在一把锁内，
+  遍历取快照。
+- `offer()` 与 `close()` 的竞态一并处理：`closed` 之后不会再新建 lane，晚到的帧被原地清零。
+- 停止路径不再长时间阻塞主线程：音频 lane 与视频解码线程改为先 `interrupt()` 再 `join(80 ms)`
+  （原来是每条 lane 300 ms，最多五条，合计可达 1.5 s）。慢车机上这是 ANR 风险。
+- 音频解码输出不再每块分配 `ByteArray`：每条 lane 复用一个按需增长的缓冲。
+
+## API 兼容（minSdk 24）
+
+- `HiCarVideoSink` 的 `SurfaceTexture(false)` 是 API 26 才有的构造函数，此前在 Android 7.x 上会在
+  第一帧抛 `NoSuchMethodError`。现在低于 8.0 时不宣告显示服务、改用窗口自己的纹理，并在日志里
+  说明；README 的环境要求同步注明“画面投影需要 Android 8.0”。
+- `HiCarController` 只在 API 26+ 才把 LocalOnlyHotspot 列为热点后端（该类本身是 `@RequiresApi(26)`）。
+- `HiCarDeviceAudit` 的 `Process.waitFor(超时, 单位)` 是 API 26：7.x 回退到无参 `waitFor()`。
+
+## 权限与安全
+
+- `HiCarUsbProbe` 注册自定义广播时补上 `RECEIVER_NOT_EXPORTED`（Android 13+ 不加会抛异常，而异常被
+  `runCatching` 吞掉，表现是 USB 授权结果永远不回来）。
+- 移除全局 `android:usesCleartextTraffic="true"`。本项目全部是原生 TCP/UDP socket，该开关对它们
+  从未生效，只把整个应用的安全姿态降到底。改为 `network_security_config.xml`：默认拒绝明文，仅
+  放行 `127.0.0.1` / `localhost`。
+- `HiCarHostActivity` 改为 `exported="false"`。启动它的入口（两个 launcher alias、USB attach alias、
+  设置门厅 Activity、USB 接收器）都在同一应用内，同 UID 启动不受 `exported` 限制。原先对外暴露的
+  自定义 action `…action.HICAR_HOST` 单独做成 alias，并加签名级权限 `${applicationId}.HICAR_HOST`。
+- USB 插线 alias 与接收器保持对外可见：系统必须以它投递 `USB_DEVICE_ATTACHED`，这是功能约束；
+  它只能把界面拉起来，拿不到任何数据。
+
+## 构建与体积
+
+- 移除从未被引用的依赖：`media3-exoplayer` / `media3-exoplayer-hls` / `media3-ui`、`work-runtime`、
+  `jmdns`（`common`）、`bouncycastle` / `jmdns`（`shared`）。APK 里曾能直接看到 BouncyCastle 的
+  `pqc/*.bin.properties`。
+- release 构建恢复代码压缩与资源裁剪（原来显式 `optimization { enable = false }`）。
+- 删除无用资源：`common/src/main/assets/settings-backup.html`、`settings-code.html`、
+  `shared/src/main/assets/navigation_test.pcm`（全仓库零引用）。
+- 清掉 CarPlay 时期的构建残留：`DIPLAY_AUTH_ASSETS_DIR`、`assembleStandaloneDebug`、
+  `verifyStandaloneAuthentication`，以及 mobile 清单里对 `Theme.Xcertplay` 的引用。
+- 仓库路径含空格时，`settings.gradle.kts` 直接给出原因（ndk-build 不接受 `APP_BUILD_SCRIPT` 带空格），
+  不再让 NDK 报一句 “points to an unknown file”。
+- `rootProject.name` 由 `xcertplay` 改为 `HiPlay`；主题 `Theme.Xcertplay` → `Theme.HiPlay`。
+
+## lint 门禁
+
+- CI 现在对 `:shared`、`:common`、`:mobile` 三个模块都跑 lint。此前只跑 `:mobile`，而它只有清单，
+  永远输出 “No issues found”；真正有代码的两个模块分别有 25 与 20 个 error 级问题。
+- 这些 error 中的真实缺陷已按上文修复；其余是 lint 看不到运行时权限检查的误报，按文件/函数加了
+  `@Suppress("MissingPermission")` 并写明检查在哪。`dispatchKeyEvent` 的 `RestrictedApi` 同样加了
+  注释性抑制。
+- tag 构建在没有签名密钥时不再发布未签名 APK：上传与发布两步都要求 `SIGNED=true`。
+
+## 品牌与文档
+
+- 诊断报告目录 `Downloads/DiPlay` → `Downloads/HiPlay`（含 FileProvider 路径与界面文案），并修正
+  “Android 11+ 可直接用 File 写公共 Downloads”的错误说明：API 30+ 的 scoped storage 会拒绝，
+  该兜底只在 ≤ API 28 有效。
+- `AGENTS.md` 重写为当前仓库的模块、命令与不变量（原来是 DiPlay 时期的 `:home`/`:maphost` 与类名，
+  照它执行会直接失败）。README 的“修复还在分支上”“`samples/*` 演示应用”“release 需要
+  `DIPLAY_AUTH_ASSETS_DIR`”等过期描述同步修正。
+- issue 模板指向本仓库（`anye1998/HiPlay`），去掉 CarPlay/iPhone 措辞。
+- 删除与 `android.yml` 内容重复的 `build-android-tv.yml`。
+
+## 仍未处理（需要实车或更大改动）
+
+- 会话仍由 Activity 持有，没有前台 Service。正在传输时进程被回收，链路会一起消失。这项改动会碰
+  界面与生命周期，必须在实车上回归，未在本轮动手。
+- 有线 NCM 每个方向仍是单条在飞的同步 `bulkTransfer`；改成 `UsbRequest.queue` 多缓冲能降抖动，但
+  没有实车无法验证，未改。
+- 没有 instrumentation 测试；本轮在 Android 12 模拟器上做了安装与启动冒烟，真机行为仍需上车确认。
+- 包名仍是 `com.anye1998.hiplay` / 代码包 `com.shilapi.xcertplay` 两套；改名会改变组件名与配对
+  状态，不在本轮范围。

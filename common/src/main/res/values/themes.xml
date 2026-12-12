@@ -5,7 +5,7 @@
     mode; HiCarHostActivity applies whatever the display setting says on top of this, so the values
     here only matter for the first frame.
     -->
-    <style name="Theme.Xcertplay" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.HiPlay" parent="android:Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#A6C8FF</item>
         <item name="android:windowLightStatusBar">false</item>
