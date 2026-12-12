@@ -107,9 +107,12 @@ case "$command" in
         run shell dumpsys package "$PACKAGE" | grep -m1 versionName || true
         ;;
     pull-log)
-        # The app exports into Download/DiPlay on Android 10+. Take the newest file and say where.
+        # 1.1.2 and later export into Download/HiPlay; installs before that wrote Download/DiPlay.
+        # HiPlay is preferred when both exist, so an upgraded head unit stops reporting the old one.
         target=$(serial) || exit 1
-        dir=$("$ADB" -s "$target" shell 'ls -d /sdcard/Download/DiPlay 2>/dev/null | head -1' | tr -d '\r')
+        dir=$("$ADB" -s "$target" shell \
+            'for d in /sdcard/Download/HiPlay /sdcard/Download/DiPlay; do [ -d "$d" ] && echo "$d"; done' \
+            | tr -d '\r' | head -1)
         [ -n "$dir" ] || die "no export folder: use 设置 → 诊断 → 导出日志 in the app first"
         newest=$("$ADB" -s "$target" shell "ls -t $dir | head -1" | tr -d '\r')
         [ -n "$newest" ] || die "the export folder is empty: export a log in the app first"

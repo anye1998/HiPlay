@@ -253,7 +253,9 @@ HiChain 鉴权已按公开实现集成：`:hicar-auth` 模块把 OpenHarmony 的
 - 诊断报告里 `CarPlay setup:` 那一行现在会带上真实原因（`setupFailureDetail`），
   不再是干巴巴一句 `authentication unavailable`。
 - HiCar 界面新增桌面图标 **HiCar（实验）**（`activity-alias`，独立入口，不进 DiPlay 主界面；原名 HiCar (experimental)，7.32 起汉化），
-  平板上不接 adb 也能直接打开。原来的 `am start` / 自定义 action 仍然可用。
+  平板上不接 adb 也能直接打开。`am start -n …HiCarLauncherAlias` 仍然可用；自定义 action
+  `com.shihab.diplay.action.HICAR_HOST` 从 1.1.2 起只对本签名应用开放（`HiCarHostActivity` 本体
+  改为 `exported="false"`，对外只留一个带签名级权限的 alias）。
 
 ### 7.1 第二次实测：连接其实已经发起，卡在等 MFi 协处理器
 

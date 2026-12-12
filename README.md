@@ -170,7 +170,8 @@ export ANDROID_KEY_PASSWORD=…
 ./gradlew :mobile:assembleDebug
 ```
 
-release 构建开了代码压缩与资源裁剪。没给那四个变量时 `assembleRelease` 产出的是未签名包，
+release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTES-NEXT.md`：按名字可达的代码
+还没有 instrumentation 测试兜着）。没给那四个变量时 `assembleRelease` 产出的是未签名包，
 **装不上**，这是刻意的：用一个临时密钥签 release 只会让配对密钥在下次构建后失效。
 
 `automotive` 模块与地图示例已于 2026-11-29 删除：它们是 CarPlay 时期的遗留，不属于接收端，

@@ -13,7 +13,13 @@
     <!-- The integration entry (`…action.HICAR_HOST`) is now closed to anything not signed with this
          key: an open, exported activity with a custom action let any app on the head unit raise the
          receiver and take the screen while the driver was using something else. The launcher entries
-         below carry no permission, so nothing the driver does changes. -->
+         below carry no permission, so nothing the driver does changes.
+
+         What this does *not* close: `HiCarUsbAttachAlias` is still exported without a permission, and
+         an explicit component start of it raises the receiver too. It has to stay that way — the
+         system sends `USB_DEVICE_ATTACHED` from its own UID and cannot hold a signature permission —
+         so the remaining exposure is "an app on the head unit can open this screen", not "an app can
+         drive the link". Do not read the alias above as a general door being shut. -->
     <permission
         android:name="${applicationId}.HICAR_HOST"
         android:protectionLevel="signature" />

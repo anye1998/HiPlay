@@ -24,7 +24,7 @@ Install these tools:
 - Android SDK Build-Tools 36.0.0.
 - Android SDK Platform-Tools.
 - Android NDK 28.2.13676358.
-- CMake 3.22.1 (used by the `:shared` native build).
+- CMake 3.22.1 (used by `:hicar-auth`; `:shared` builds its JNI with ndk-build, not CMake).
 
 **The checkout path must not contain spaces.** `ndk-build` takes the project path from an
 environment variable and cannot parse a path with spaces, so `:shared:configureNdkBuild*` fails with
@@ -102,7 +102,10 @@ Reports land in `shared|common|mobile/build/reports/lint-results-debug.html` (te
 
 ## Build a release APK
 
-Release builds enable R8 shrinking and resource shrinking. Set these environment variables:
+Release builds are **not** shrunk. Enabling R8 needs proof that the code reachable only by name
+survives — the `app_process` entry points, the HiChain JNI, the `SystemProperties` reflection, and the
+log text built from enum `name` values — and no instrumentation test covers an obfuscated build on a
+car. `docs/RELEASE-NOTES-NEXT.md` records the reasoning. Sign a release with these variables:
 
 | Variable | Value |
 | --- | --- |
@@ -112,7 +115,7 @@ Release builds enable R8 shrinking and resource shrinking. Set these environment
 | `ANDROID_KEY_PASSWORD` | Signing key password |
 
 Keep the keystore and passwords outside Git. Without `ANDROID_KEYSTORE_PATH` the build still runs
-R8 but produces `mobile-release-unsigned.apk`, and the release workflow does not publish it.
+but produces `mobile-release-unsigned.apk`, and the release workflow does not publish it.
 
 ```sh
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintRelease :mobile:assembleRelease
