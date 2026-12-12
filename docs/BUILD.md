@@ -1,25 +1,19 @@
-# Build DiPlay
+# Build HiPlay
 
-Use this procedure to build the DiPlay app for an Android head unit.
+Use this procedure to build the HiPlay receiver app for an Android head unit.
 Run the commands from the repository root, where `gradlew` and `settings.gradle.kts` are located.
 
-## Select the application
+## Modules
 
-This repository contains several Android applications.
-Select `mobile` to build the main DiPlay app.
-
-| Gradle module | Purpose | Debug APK |
+| Gradle module | Purpose | Output |
 | --- | --- | --- |
-| `:mobile` | The HiCar receiver app for Android head units | `mobile/build/outputs/apk/debug/mobile-debug.apk` |
+| `:mobile` | The HiCar receiver app; produces the installable APK | `mobile/build/outputs/apk/debug/mobile-debug.apk` |
+| `:common` | Compose UI, host activity and diagnostics shell | library |
+| `:shared` | HiCar protocol, session, audio/video sinks, device and network work | library |
+| `:hicar-auth` | Native HiChain / crypto support | library |
 
-The `:common` (UI and app shell), `:shared` (protocol and device work) and `:hicar-auth` (native HiChain)
-modules are libraries. The application uses these libraries. The `:automotive` module was removed on
-2026-11-29: it was the CarPlay-era Automotive shell and had not built since CarPlay was deleted.
-
-If the installed app is **DiPlay map host**, you selected `:maphost` or its APK.
-Build `:mobile` and select `mobile-debug.apk` to install the main app.
-A command such as `./gradlew assembleDebug` can build more than one application.
-Use the module name in each build command to select the required application.
+The CarPlay-era `:automotive`, `:home` and `:maphost` modules no longer exist.
+Any document that still tells you to build them is out of date.
 
 ## Prepare the build environment
 
@@ -30,6 +24,12 @@ Install these tools:
 - Android SDK Build-Tools 36.0.0.
 - Android SDK Platform-Tools.
 - Android NDK 28.2.13676358.
+- CMake 3.22.1 (used by the `:shared` native build).
+
+**The checkout path must not contain spaces.** `ndk-build` takes the project path from an
+environment variable and cannot parse a path with spaces, so `:shared:configureNdkBuild*` fails with
+`APP_BUILD_SCRIPT points to an unknown file`. `settings.gradle.kts` checks this at configuration time
+and stops the build with an explanation rather than failing later inside NDK.
 
 Use the Gradle wrapper included in this repository.
 The first build needs an internet connection to download dependencies.
@@ -39,9 +39,8 @@ The first build needs an internet connection to download dependencies.
 3. Set **Gradle JDK** to JDK 25 in the Android Studio Gradle settings.
 4. Wait for Gradle sync to finish.
 
-For a terminal build, set `JAVA_HOME` to your JDK 25 directory.
-Set `ANDROID_HOME` to your Android SDK directory.
-You can also specify the SDK directory in the root `local.properties` file:
+For a terminal build, set `JAVA_HOME` to your JDK 25 directory and `ANDROID_HOME` to your Android SDK
+directory. You can also specify the SDK directory in the root `local.properties` file:
 
 ```properties
 sdk.dir=/absolute/path/to/Android/sdk
@@ -59,8 +58,6 @@ On Windows, use `gradlew.bat` in place of `./gradlew` in the commands below.
 
 ## Build the main app
 
-For a source build without runtime authentication assets:
-
 ```sh
 ./gradlew :mobile:assembleDebug
 ```
@@ -74,11 +71,10 @@ mobile/build/outputs/apk/debug/mobile-debug.apk
 The debug and release application ID is `com.anye1998.hiplay`; a debug build carries the
 `-debug` version-name suffix instead of a separate ID, so the two cannot be installed side by side.
 
-The source APK contains no accessory identity unless you supply runtime authentication assets.
-Standalone CarPlay needs these assets to connect to an iPhone.
-Use the car-test procedure below for that purpose.
-Tests generate synthetic identities at runtime.
-Keep test private keys outside Git.
+Debug builds are signed with your local `~/.android/debug.keystore`, or with the release keystore
+when the release environment variables below are set. Installing over an existing copy requires the
+same signing key; a different key is rejected by Android and needs an uninstall first, which drops
+the pairing trust stored under `files/hicar-huks`.
 
 ### Use Android Studio
 
@@ -89,92 +85,86 @@ Keep test private keys outside Git.
 5. Select the Android device.
 6. Click **Run** to install the main debug app.
 
-To build an APK without installation, run `:mobile:assembleDebug` in the Android Studio terminal.
-Select the APK from the `mobile` output directory.
-
 ## Check the source build
 
-Run the unit tests, lint checks, and main debug build:
+Run the unit tests, the lint gate for every module, and the debug build:
 
 ```sh
-./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug :mobile:assembleDebug
+./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest \
+  :shared:lintDebug :common:lintDebug :mobile:lintDebug :mobile:assembleDebug
 ```
 
-Check that Gradle reports `BUILD SUCCESSFUL`.
-For the complete CI procedure, see [the Android workflow](../.github/workflows/android.yml).
-That workflow also checks and builds the `home` and `maphost` applications.
+Check that Gradle reports `BUILD SUCCESSFUL`. CI runs exactly this set; `:mobile` alone is not a
+meaningful gate, because almost all of the code lives in `:shared` and `:common`.
 
-## Build a standalone car-test APK
-
-Prepare an external directory with these runtime authentication files:
-
-```text
-runtime-assets/
-└── offline-mfi/
-    ├── identity.pk8
-    └── certificate.p7b
-```
-
-Use only the intended runtime files in this directory.
-Keep the directory and its private key outside Git.
-The build rejects unexpected credential containers in APK assets.
-
-1. Set `DIPLAY_AUTH_ASSETS_DIR` to the absolute directory path.
-2. Run the standalone debug task.
-
-```sh
-DIPLAY_AUTH_ASSETS_DIR=/absolute/path/to/runtime-assets ./gradlew :mobile:assembleStandaloneDebug
-```
-
-The task stops if either required file is absent or empty.
-Its APK output is `mobile/build/outputs/apk/debug/mobile-debug.apk`.
-Check both files in the APK against your selected local inputs:
-
-- `assets/offline-mfi/identity.pk8`.
-- `assets/offline-mfi/certificate.p7b`.
-
-Use this APK for a standalone connection test.
-Update the existing test app with the same signing key to keep its settings.
-Different signing keys cannot update the same installed application.
+Reports land in `shared|common|mobile/build/reports/lint-results-debug.html` (text form as
+`lint-results-debug.txt`).
 
 ## Build a release APK
 
-Prepare the runtime assets as described in the car-test procedure.
-Set these environment variables locally:
+Release builds enable R8 shrinking and resource shrinking. Set these environment variables:
 
 | Variable | Value |
 | --- | --- |
-| `DIPLAY_AUTH_ASSETS_DIR` | Absolute path to the runtime assets directory |
 | `ANDROID_KEYSTORE_PATH` | Path to your Android signing keystore |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
 | `ANDROID_KEY_ALIAS` | Signing key alias |
 | `ANDROID_KEY_PASSWORD` | Signing key password |
 
-Keep the keystore and passwords outside Git.
-Run the release checks and build:
+Keep the keystore and passwords outside Git. Without `ANDROID_KEYSTORE_PATH` the build still runs
+R8 but produces `mobile-release-unsigned.apk`, and the release workflow does not publish it.
 
 ```sh
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintRelease :mobile:assembleRelease
 ```
 
 The output is `mobile/build/outputs/apk/release/mobile-release.apk`.
-The APK contains the runtime identity you supplied.
-Recipients can extract that identity from the APK.
-The APK excludes the Android signing key.
-See [the project notices](THIRD_PARTY_NOTICES.md) for the experimental identity used in public releases.
+The public source archive matches the release tag and excludes signing keys, local configuration and
+build output.
 
-The public source archive matches the release tag.
-It excludes runtime identities, signing keys, local configuration, and build output.
-The retired `build-beta.py` helper is no longer part of the build procedure.
+## Verify on a local Android 10 emulator
+
+A head unit running Android 10 (API 29) is close enough to a tablet that most of the app can be
+checked before installing in the car. The procedure below reproduces the bring-up that was used
+to validate 1.1.2.
+
+```sh
+sdkmanager --install "emulator" "system-images;android-29;default;x86_64" "platforms;android-29"
+avdmanager create avd -n hiplay-a10 -k "system-images;android-29;default;x86_64" -d pixel_2
+emulator -avd hiplay-a10 -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect
+```
+
+What this covers:
+
+- Cold start on API 29, the host screen and every settings tab, without a crash in `logcat -b crash`.
+- The runtime permission prompt for `ACCESS_FINE_LOCATION`, which Android 10 needs for the
+  local-only hotspot.
+- The one-time VPN consent dialog raised by `HiCarWiredVpnService`; the wired path reports
+  `VPN allowed; the cable can be driven now` afterwards.
+- Start/stop cycles of the wireless receiver, which exercise the session teardown that used to be
+  able to race.
+- Diagnostic export through MediaStore: the report must appear as
+  `/sdcard/Download/HiPlay/hicar-log-<timestamp>.txt`.
+
+What it cannot cover, because the emulator has no Bluetooth adapter, no USB host controller and no
+phone running HiCar:
+
+- Discovery, pairing, HiChain authentication and the DMSDP handshake.
+- Video and audio decoding, the two output lanes, and the key/touch input channel.
+- NCM throughput over the cable.
+
+Those still need one real car session. Everything up to the handshake can be driven anyway: the
+emulator reaches `display: offering ...` and `wired: watching the USB port`, and the diagnostic log
+names the missing piece (`HiCar needs Bluetooth switched on`).
 
 ## Correct build problems
 
 | Symptom | Action |
 | --- | --- |
-| Installed app is DiPlay map host | Select `mobile` in Android Studio. Build and install the APK from the `mobile` output directory. |
+| `APP_BUILD_SCRIPT points to an unknown file` | The checkout path contains a space. Move the clone to a path without spaces. |
 | Gradle cannot find the Android SDK | Set `ANDROID_HOME` or the `sdk.dir` value in `local.properties`. |
 | A required SDK or NDK package is absent | Install the listed package with SDK Manager. |
 | Java or Gradle JDK version is incorrect | Set the terminal JDK and Android Studio Gradle JDK to Java 25. |
-| Source APK cannot start standalone CarPlay | Supply runtime authentication assets. Use `:mobile:assembleStandaloneDebug`. |
-| Standalone task reports missing authentication files | Check the external directory path and both required files. |
+| Lint fails with `UnspecifiedRegisterReceiverFlag` | Register the receiver with `Context.RECEIVER_NOT_EXPORTED` from API 33 and suppress below that. |
 | Android rejects an app update | Use the same application ID and signing key as the installed app. |
+</content>

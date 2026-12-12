@@ -68,12 +68,29 @@
 - issue 模板指向本仓库（`anye1998/HiPlay`），去掉 CarPlay/iPhone 措辞。
 - 删除与 `android.yml` 内容重复的 `build-android-tv.yml`。
 
+## 验证记录
+
+- 单元测试 451 个用例（`:shared` 408、`:common` 43，共 59 套件），0 失败 0 错误。
+- 三个模块 lint 均为 0 error（`:shared` 26 warning、`:common` 31、`:mobile` 0）。
+- Android 12（API 32）与 Android 10（API 29）模拟器上各做一遍：`install -r` 覆盖安装成功
+  （versionCode 71 → 77，`firstInstallTime` 保留，说明确实是覆盖而非卸载重装）、冷启动 0.5–1.4 s、
+  设置六个分页无崩溃、无线启停循环三轮无 `ConcurrentModificationException`。
+- Android 10 上诊断导出落在 `/sdcard/Download/HiPlay/hicar-log-<时间戳>.txt`，走的是 MediaStore 分支，
+  验证了“API 30+ 不能直接 File 写公共 Downloads”的判断与兜底顺序。
+- 体积：debug 20.5 MB → 13.4 MB；开启 R8 后 release 9.2 MB，用同一 debug 证书签名后安装运行无异常。
+- 已覆盖的启动路径：显示服务协商（`display: offering 1920×1080`）、有线监听、一次性 VPN 授权
+  （`VPN allowed; the cable can be driven now`）。
+- 本地复现步骤写在 [BUILD.md](BUILD.md) 的“Verify on a local Android 10 emulator”一节。
+
 ## 仍未处理（需要实车或更大改动）
 
 - 会话仍由 Activity 持有，没有前台 Service。正在传输时进程被回收，链路会一起消失。这项改动会碰
   界面与生命周期，必须在实车上回归，未在本轮动手。
 - 有线 NCM 每个方向仍是单条在飞的同步 `bulkTransfer`；改成 `UsbRequest.queue` 多缓冲能降抖动，但
   没有实车无法验证，未改。
-- 没有 instrumentation 测试；本轮在 Android 12 模拟器上做了安装与启动冒烟，真机行为仍需上车确认。
+- 没有 instrumentation 测试。模拟器能验证到握手之前（模拟器没有蓝牙适配器与 USB 主控），配对、
+  HiChain、DMSDP、音视频解码与按键通道仍需一次实车会话。
 - 包名仍是 `com.anye1998.hiplay` / 代码包 `com.shilapi.xcertplay` 两套；改名会改变组件名与配对
   状态，不在本轮范围。
+- `docs/BUILD.zh-TW.md`、`docs/COMPATIBILITY.md`、`docs/LOCALIZATION.zh-TW.md` 等历史文档仍留有
+  CarPlay 时期的段落，本轮只重写了 `AGENTS.md`、`README.md`、`docs/BUILD.md` 与本文件。
