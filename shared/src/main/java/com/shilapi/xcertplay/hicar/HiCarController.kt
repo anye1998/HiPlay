@@ -378,8 +378,15 @@ class HiCarController(
     /** The listener on the port the car-info block named. Kept so a cable going down closes it. */
     @Volatile private var cableControlListener: java.net.ServerSocket? = null
 
-    /** Dials a known phone when its Bluetooth link comes up; owned by the run, not the round. */
-    private var redial: HiCarAutoReconnect? = null
+    /**
+     * Dials a known phone when its Bluetooth link comes up; owned by the run, not the round.
+     *
+     * Volatile because the advertisement probe's callback reads it from the BLE scanner's thread
+     * (`redial?.dialAdvertising`), while it is written here on the round's own thread. A stale null
+     * would mean an advertising phone is heard and never dialled — the exact symptom that took three
+     * logs to find, so it must not be reintroduced by a memory-visibility bug.
+     */
+    @Volatile private var redial: HiCarAutoReconnect? = null
 
     /**
      * The head unit's navigation stream type.
