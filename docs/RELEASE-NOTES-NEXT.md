@@ -39,7 +39,14 @@
 - 移除从未被引用的依赖：`media3-exoplayer` / `media3-exoplayer-hls` / `media3-ui`、`work-runtime`、
   `jmdns`（`common`）、`bouncycastle` / `jmdns`（`shared`）。APK 里曾能直接看到 BouncyCastle 的
   `pqc/*.bin.properties`。
-- release 构建恢复代码压缩与资源裁剪（原来显式 `optimization { enable = false }`）。
+- release 仍然**不做** R8 压缩（AGP 9 里 `optimization` 默认就是关闭，原来那行 `enable = false`
+  等于重复声明，已删）。开启压缩需要证明“只有名字能到达”的代码不被裁掉：`app_process` 入口、
+  HiChain 的 JNI、`SystemProperties` 反射、用枚举 `name` 拼出来的日志文案都在这个范围里，而没有
+  instrumentation 测试能覆盖混淆后的包在车机上的行为。本轮做的是**删除死依赖**（体积收益的真来源），
+  压缩留作独立任务。
+- `shared/ambient-consumer-rules.pro` 补上 `WifiScanPauseMain`、`Byd13CatalogProbeMain` 的
+  `main` keep 规则：这两个类是 `app_process` 按名字启动的，`main` 在 Kotlin 侧没有任何引用，
+  一旦哪天真开压缩就会被裁掉。
 - 删除无用资源：`common/src/main/assets/settings-backup.html`、`settings-code.html`、
   `shared/src/main/assets/navigation_test.pcm`（全仓库零引用）。
 - 清掉 CarPlay 时期的构建残留：`DIPLAY_AUTH_ASSETS_DIR`、`assembleStandaloneDebug`、
@@ -68,6 +75,23 @@
 - issue 模板指向本仓库（`anye1998/HiPlay`），去掉 CarPlay/iPhone 措辞。
 - 删除与 `android.yml` 内容重复的 `build-android-tv.yml`。
 
+## 配对可靠性
+
+- HiChain 引擎（`libhicarauth.so` / `libnetiface.so`）不在仓库里，由
+  `scripts/fetch-hichain-sources.py` 拉取。没有它构建照样成功，但任何配对都不可能完成，界面上
+  只有一句 “the native engine is not in this build”。普通 CI（`android.yml`）现在也执行同一个
+  拉取 + 校验步骤并缓存产物，debug 包不再是无引擎的。
+- 密钥库（`app_hicar-huks/hks_keystore`）损坏时（换签名、写入被打断、跨版本残留），`hks_init`
+  返回 `-1015 HKS_ERROR_INVALID_KEY_FILE`。会话路径本来就会用 `hks_refresh_key_info()` 自愈，
+  但“加密自检”只报告第一次的失败，看起来像引擎坏了。自检现在做同样的恢复并明说结论：根密钥已
+  重建、旧身份已失效、手机需要重新配对一次。真机验证：手工写入乱码后自检输出
+  `PASS hks_init: recovered an invalid key file … pair the phone once more`，随后所有检查全绿；
+  同样的损坏状态下按「开始」，接收端正常起来（`--- receiver started … ---`、广告已开）。
+- `HiSight` 的视频解码器改为三档回退（`low latency` → 去掉 `low latency` → 裸 `mediaFormat`）。
+  海思 `OMX.hisi.video.decoder.avc` 在配置阶段拒绝 `low-latency` 键并抛 `CodecException`，原代码
+  因此放弃解码、不宣告显示服务，表现是“连得上但黑屏”。真机上现在输出
+  `H.264 decoder ready (800×480, no low latency)` 并宣告显示服务。
+
 ## 验证记录
 
 - 单元测试 451 个用例（`:shared` 408、`:common` 43，共 59 套件），0 失败 0 错误。
@@ -77,7 +101,12 @@
   设置六个分页无崩溃、无线启停循环三轮无 `ConcurrentModificationException`。
 - Android 10 上诊断导出落在 `/sdcard/Download/HiPlay/hicar-log-<时间戳>.txt`，走的是 MediaStore 分支，
   验证了“API 30+ 不能直接 File 写公共 Downloads”的判断与兜底顺序。
-- 体积：debug 20.5 MB → 13.4 MB；开启 R8 后 release 9.2 MB，用同一 debug 证书签名后安装运行无异常。
+- 体积（debug、含四 ABI 引擎）：17.9 MB；release 未压缩 11.4 MB；临时开启 `optimization`
+  压缩到 3.9 MB，但未经实车验证，因此不采用（见上）。
+- 真机（HUAWEI MatePad Pro，Android 12 / SDK 31，`arm64-v8a`，当作“假车机”）：
+  `install -r` 覆盖安装成功（versionCode 77，`firstInstallTime` 保留），加密自检 15 项全 PASS，
+  解码器回退到 `no low latency` 后宣告显示服务，无线接收端可启动、广播 11 字节 0xFDEE service data，
+  蓝牙地址正确读出（`94:E9:EE:54:10:64`）。
 - 已覆盖的启动路径：显示服务协商（`display: offering 1920×1080`）、有线监听、一次性 VPN 授权
   （`VPN allowed; the cable can be driven now`）。
 - 本地复现步骤写在 [BUILD.md](BUILD.md) 的“Verify on a local Android 10 emulator”一节。

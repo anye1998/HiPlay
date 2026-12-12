@@ -55,10 +55,14 @@ android {
             releaseSigning?.let { signingConfig = signingConfigs.getByName("release") }
         }
         release {
-            // Shrinking and resource pruning stay on: the module pulls in a Compose UI, a QR encoder
-            // and the HiChain engine, and this APK ships to a head unit with limited storage. JNI and
-            // reflect-by-name needs are covered by `hicar-auth/consumer-rules.pro`; framework classes
-            // are never renamed, so the reflection in `network/` keeps working.
+            // Not shrunk, on purpose, and the old `optimization { enable = false }` line said the same
+            // thing: this build type is off by default, and turning it on needs proof that nothing
+            // reachable only by name survives. There is name-based code (the `app_process` entry
+            // points, the HiChain JNI, `SystemProperties`), keep rules exist for the first two, and
+            // the log text is built from enum `name` values, but no instrumentation test covers an
+            // obfuscated build on a car. Enabling R8 is a task with its own verification, not a
+            // comment change; the unbundling that mattered (media3, WorkManager, jmdns, BouncyCastle)
+            // is already done.
             // Release stays deliberately unsigned without the four CI secrets: an APK signed with a
             // throwaway key would look installable and then break the pairing keystore above.
             releaseSigning?.let { signingConfig = signingConfigs.getByName("release") }

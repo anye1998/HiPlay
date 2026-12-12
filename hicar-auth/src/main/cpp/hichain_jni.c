@@ -512,6 +512,25 @@ Java_com_shilapi_xcertplay_hicarauth_HiChainNative_selfTest(JNIEnv *env, jclass 
             verified);
     }
 
+    /*
+     * A stale root key component is the one store failure that heals itself: the session path
+     * (`key_info_init` in the adapter) answers it with `hks_refresh_key_info` and carries on, so a
+     * unit that upgraded from an older build pairs again without the driver resetting anything.
+     * The self-test has to show the same thing — otherwise "encryption self-check" reports a broken
+     * engine, and the only evidence a driver gets is a red line that is not true. Re-create the
+     * root key here and say plainly that the old identity is gone, because the phone's stored trust
+     * no longer matches it and the phone has to pair once more.
+     */
+    if ((g_hks_status == HKS_ERROR_INVALID_KEY_FILE) || (g_hks_status == HKS_ERROR_READ_FILE_FAIL)) {
+        int32_t refresh = hks_refresh_key_info();
+        int32_t reload = (refresh == HKS_SUCCESS) ? hks_init() : refresh;
+        ST_LINE(reload == HKS_SUCCESS,
+            "hks_init: recovered an invalid key file (root key re-created, refresh=%d); the old "
+            "identity is gone, pair the phone once more",
+            refresh);
+        g_hks_status = reload;
+    }
+
     ST_LINE(g_hks_status == HKS_SUCCESS, "hks_init: status=%d (%s)", g_hks_status,
         hks_status_name(g_hks_status));
 
