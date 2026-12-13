@@ -1,11 +1,17 @@
-# Unreleased - the release pipeline stops publishing
+# Unreleased - CI builds install over the car's install again
 
 `.github/workflows/android-release.yml` used to publish a GitHub release on every `v*` tag, attaching
-the APK the `release` keystore had just signed. That APK cannot be installed over the debug-signed
-build the head unit runs: Android insists on an uninstall first, and that deletes `files/hicar-huks`,
-so the HiChain pairing has to be redone with a fresh six-digit code. The tag trigger and the `publish`
-job are gone; the workflow now only builds, keeps the APKs as artifacts, and prints which key signed
-them. Releases are cut locally - `docs/BUILD.md`, "Publishing a release".
+the APK the `release` keystore had just signed. That key is not `fc212363…58c`, so Android refused the
+update in place (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), and the uninstall that followed deleted
+`files/hicar-huks` - the HiChain pairing, which then had to be redone with a fresh six-digit code. The
+tag trigger and the `publish` job are gone; publishing stays manual so that the released file is the
+one that ran in a car.
+
+What changed is the key the four secrets hold. They now carry this project's own certificate, so a
+runner build **does** install over an existing install and keeps the pairing. The workflow prints the
+digest it signed with and says which of the two cases a download is; forks see no secrets and still
+fall back to AGP's throwaway key. `docs/BUILD.md`, "Signing, and what a CI build can install over",
+lists the secret names and why the key cannot be rotated.
 
 No shipped code changed; 1.1.2 stays the current release.
 

@@ -96,8 +96,9 @@ HiChain 配对（同一把 debug 密钥）。装完打开应用按「开始」�
 
 ## 关于签名
 
-本包用本机 debug 密钥签名（SHA-1 `fc212363…58c`）。仓库里的 `android-release.yml` 会用另一把
-release 密钥重打，两个签名不能互相覆盖——**要升级就装这一个**，不要混。
+本包用本机 debug 密钥签名（SHA-1 `fc212363…58c`）。仓库里的 `android-release.yml` 当时会用另一把
+release 密钥重打，两个签名不能互相覆盖——**要升级就装这一个**，不要混。（1.1.2 之后 secrets 已换成同一把
+密钥，runner 产物可以直接覆盖安装，见 `docs/BUILD.md`。）
 
 ## 许可与来源
 

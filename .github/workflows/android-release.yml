@@ -1,12 +1,13 @@
 name: Android APK
 
 # Main-branch pushes and manual runs build the app and keep the APKs as workflow artifacts. Nothing
-# here publishes a release, and that is deliberate: an APK built on a runner is signed with the
-# release key when the four secrets are set (mobile/build.gradle.kts gives that config to `debug` too,
-# so a CI debug build keeps one identity) or with AGP's throwaway debug key when they are not. Either
-# way it is not the key the head unit already trusts, so installing it over an existing install means
-# uninstalling first, which drops the HiChain pairing (`files/hicar-huks`). Releases are cut from a
-# locally built, locally signed APK - see docs/BUILD.md, "Publishing a release".
+# here publishes a release, and that is deliberate: a runner build has not been in a car yet.
+# The four secrets hold this project's signing key - the certificate the head unit already runs
+# (SHA-1 fc212363...58c) - and mobile/build.gradle.kts gives that signing config to `debug` as well,
+# so an APK downloaded from here installs over the existing install and keeps the HiChain pairing
+# (`files/hicar-huks`). Forks and pull requests from forks see no secrets: those builds fall back to
+# AGP's throwaway key and do need an uninstall first. Releases are still cut from a locally built APK
+# so that the published file is the one that was tested - see docs/BUILD.md, "Publishing a release".
 on:
   push:
     branches: [main]
@@ -104,15 +105,26 @@ jobs:
         if: always()
         run: |
           SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          # The certificate the head unit already runs. A build carrying anything else cannot be
+          # installed over an existing install, and the uninstall that follows drops the HiChain
+          # pairing, so say so here rather than in an INSTALL_FAILED_UPDATE_INCOMPATIBLE on a car.
+          PROJECT_CERT=fc2123639205f5f60de8c9038cb675b76c9ac58c
           for apk in mobile/build/outputs/apk/debug/*.apk mobile/build/outputs/apk/release/*.apk; do
             [ -f "$apk" ] || continue
             echo "== $apk"
-            "$SIGNER" verify --print-certs "$apk" | grep -i "SHA-1 digest" || echo "(unsigned)"
+            DIGEST=$("$SIGNER" verify --print-certs "$apk" \
+              | sed -n 's/.*SHA-1 digest: \([0-9a-fA-F]*\).*/\1/p' | head -1)
+            if [ "$DIGEST" = "$PROJECT_CERT" ]; then
+              echo "signed with this project's key (SHA-1 $DIGEST)"
+              echo "-> installs over an existing install; the HiChain pairing survives"
+            elif [ -z "$DIGEST" ]; then
+              echo "(unsigned) - nothing to install"
+            else
+              echo "signed with a different key (SHA-1 $DIGEST)"
+              echo "-> installing it needs an uninstall first, and that drops the HiChain pairing."
+              echo "   The signing secrets are missing or were rotated; see docs/BUILD.md."
+            fi
           done
-          echo
-          echo "These are build artifacts, not releases. The key above belongs to this runner:"
-          echo "installing this APK over an existing install needs an uninstall first, and that"
-          echo "drops the HiChain pairing. Releases are cut locally - docs/BUILD.md."
 
       - name: Upload debug APK
         if: always()

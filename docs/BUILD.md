@@ -125,20 +125,42 @@ The output is `mobile/build/outputs/apk/release/mobile-release.apk`.
 The public source archive matches the release tag and excludes signing keys, local configuration and
 build output.
 
+## Signing, and what a CI build can install over
+
+Android refuses an update whose signing certificate differs from the installed one
+(`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), and the only way out is an uninstall — which deletes
+`files/hicar-huks`, the HiChain pairing, so the six-digit code has to be done again. One certificate
+therefore has to cover the car, this machine and CI: `fc212363…58c`, the one the head unit runs.
+
+That certificate lives in the four repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 ~/.android/debug.keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | `android` |
+| `ANDROID_KEY_ALIAS` | `androiddebugkey` |
+| `ANDROID_KEY_PASSWORD` | `android` |
+
+It *is* the debug keystore AGP generated on the build machine; the well-known password is why it must
+never reach the tree (`scripts/check_public_tree.py` rejects keystore files, and `mobile/build.gradle.kts`
+fails the build if one appears in `assets/`). `mobile/build.gradle.kts` hands that signing config to
+`debug` as well as `release`, so:
+
+- an APK from `.github/workflows/android-release.yml` is signed with `fc212363…58c` and **installs over
+  an existing install** — the workflow prints the digest it actually used, so this is checkable
+  without a car;
+- forks and pull requests from forks get no secrets, fall back to AGP's throwaway key, and those
+  builds do need an uninstall first. `--print-certs` says which case a download is.
+
+Anyone who can push a workflow to this repository can read those secrets, so push access here is
+signing access. That is the trade for having installable CI builds; replacing the key later breaks
+upgrades for every existing install, so it stays.
+
 ## Publishing a release
 
-Releases are cut by hand, from an APK built and signed on a machine that already has the head unit's
-key. That is not laziness: **an APK built by CI cannot be installed over an existing install.**
-
-- With the four secrets set, a runner signs **both** variants with the release key — `mobile/build.gradle.kts`
-  gives that signing config to `debug` as well, so a CI debug build keeps one identity instead of a
-  fresh one per job. Without the secrets, `debug` falls back to AGP's throwaway key.
-- Either way it is not `fc212363…58c`, the key the car has been running. Installing it means
-  uninstalling first, and that deletes `files/hicar-huks` — the HiChain pairing, which then has to be
-  done again with a six-digit code.
-
-So `.github/workflows/android-release.yml` only builds and keeps the APKs as workflow artifacts; it
-has no publish job and does not trigger on tags. The steps for a real release are:
+`.github/workflows/android-release.yml` builds and keeps the APKs as workflow artifacts; it has no
+publish job and does not trigger on tags. A release is cut by hand from an APK built on a machine that
+already has the key, so that the published file is exactly the one that was run in a car:
 
 ```sh
 # 1. build, then align and sign with the key the car already trusts
