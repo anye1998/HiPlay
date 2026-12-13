@@ -141,6 +141,7 @@ internal fun HiCarSettingsScreen(
                 SpeedDetailPane(
                     speed = speed,
                     status = speedStatus,
+                    inSession = inSession,
                     onChange = onSpeed,
                     onBack = { audioDetail = false },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -522,6 +523,8 @@ private fun speedLanes(speed: HiCarSpeedVolumeSettings): String {
 internal fun SpeedDetailPane(
     speed: HiCarSpeedVolumeSettings,
     status: HiCarSpeedStatus,
+    /** Whether a session is running: the reading only exists inside one, so the card says which. */
+    inSession: Boolean,
     onChange: (HiCarSpeedVolumeSettings) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -585,7 +588,7 @@ internal fun SpeedDetailPane(
                         onChange = { onChange(speed.copy(callGain = it)) },
                     )
                 }
-                SpeedStatusCard(status = status, source = speed.source)
+                SpeedStatusCard(status = status, source = speed.source, inSession = inSession)
             }
         }
         Text(
@@ -655,8 +658,26 @@ private fun SpeedCurve(speed: HiCarSpeedVolumeSettings, onChange: (HiCarSpeedVol
  * half of the source is answering, which is what a driver checks when the volume "does not follow".
  */
 @Composable
-private fun SpeedStatusCard(status: HiCarSpeedStatus, source: HiCarSpeedVolumeSettings.Source) {
+private fun SpeedStatusCard(
+    status: HiCarSpeedStatus,
+    source: HiCarSpeedVolumeSettings.Source,
+    inSession: Boolean,
+) {
     HiCarCard {
+        if (!status.running) {
+            // "来源 无" out of a session used to be all this card said, and it read as a fault: the
+            // reading only exists inside a session, where the monitor starts with the audio path.
+            // Say which of the two silences this is instead of printing a zero.
+            Text(
+                stringResource(
+                    if (inSession) R.string.speed_status_idle_in_session
+                    else R.string.speed_status_idle_no_session,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@HiCarCard
+        }
         MonoLine(
             stringResource(
                 R.string.speed_now,
@@ -664,32 +685,24 @@ private fun SpeedStatusCard(status: HiCarSpeedStatus, source: HiCarSpeedVolumeSe
                 speedSourceShort(status.source),
                 status.gainDb,
             ),
-            color = if (status.running) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            color = MaterialTheme.colorScheme.primary,
         )
-        if (status.running) {
-            Text(
-                stringResource(R.string.speed_source_vehicle_line, vehicleLine(status, source)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.speed_source_location_prefix) + when {
-                    status.locationAvailable -> stringResource(R.string.speed_location_started)
-                    status.locationError != null -> status.locationError ?: ""
-                    source == HiCarSpeedVolumeSettings.Source.VEHICLE ->
-                        stringResource(R.string.speed_location_disabled_vehicle)
-                    else -> stringResource(R.string.speed_location_waiting)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                stringResource(R.string.speed_location_disabled),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            stringResource(R.string.speed_source_vehicle_line, vehicleLine(status, source)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.speed_source_location_prefix) + when {
+                status.locationAvailable -> stringResource(R.string.speed_location_started)
+                status.locationError != null -> status.locationError ?: ""
+                source == HiCarSpeedVolumeSettings.Source.VEHICLE ->
+                    stringResource(R.string.speed_location_disabled_vehicle)
+                else -> stringResource(R.string.speed_location_waiting)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

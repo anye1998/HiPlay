@@ -241,9 +241,10 @@
     <string name="speed_source_location_prefix">定位：</string>
     <string name="speed_location_started">已启动</string>
     <string name="speed_location_disabled_vehicle">未启用（只用车辆总线）</string>
-    <string name="speed_location_disabled">未启用</string>
+    <string name="speed_status_idle_no_session">未在读取：还没连上手机。车速和来源只在 HiCar 会话里读，画面出来之后这里每秒刷新。</string>
+    <string name="speed_status_idle_in_session">本次会话没有在读取车速：总开关「音乐随车速增大」关着时会这样；已经打开则说明这次会话没建起音频通道（日志里搜 no speaker in this session）。</string>
     <string name="speed_location_waiting">等待定位</string>
-    <string name="settings_speed_source_help">这里显示的是本次连接里真正在用的来源，不是上面选的偏好：选了「自动」但车机总线读不到轮速时，会显示定位；两者都断了会显示「保持最后速度」，约 45 秒后淡回不增益。</string>
+    <string name="settings_speed_source_help">这里显示的是本次连接里真正在用的来源，不是上面选的偏好：选了「自动」但车机总线读不到轮速时，会显示定位；两者都断了会显示「保持最后速度」，约 45 秒后淡回不增益。没有连接 HiCar 时不读取，卡片会写「未在读取」——那不是故障。</string>
     <string name="label_speed_source">速度来源</string>
     <string name="settings_location_help">定位在隧道、地下车库没有卫星信号。接收端会保持最后一次读到的速度约 45 秒，之后按每秒 4 km/h 淡回不增益，而不是把速度当成 0 —— 否则一出隧道就会突兀地变响。</string>
     <string name="vehicle_unavailable_reason">不可用（%1$s）</string>

@@ -62,23 +62,28 @@ class HiCarSettingsScreenTest {
     @Test
     fun theSpeedDetailPageDrawsWithTheCurveOff() {
         for (enabled in listOf(true, false)) {
-            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
-            activity.setContent {
-                MaterialTheme(colorScheme = darkColorScheme()) {
-                    SpeedDetailPane(
-                        speed = HiCarSpeedVolumeSettings(enabled = enabled),
-                        status = HiCarSpeedStatus(
-                            running = enabled,
-                            source = HiCarSpeedStatus.Source.NONE,
-                            speedKmh = 0.0,
-                            gainDb = 0.0,
-                        ),
-                        onChange = {},
-                        onBack = {},
-                    )
+            // Both silences have their own sentence now: out of a session the reading does not exist
+            // at all, in one it means the master switch or the audio path. Each has to compose.
+            for (inSession in listOf(true, false)) {
+                val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+                activity.setContent {
+                    MaterialTheme(colorScheme = darkColorScheme()) {
+                        SpeedDetailPane(
+                            speed = HiCarSpeedVolumeSettings(enabled = enabled),
+                            status = HiCarSpeedStatus(
+                                running = enabled,
+                                source = HiCarSpeedStatus.Source.NONE,
+                                speedKmh = 0.0,
+                                gainDb = 0.0,
+                            ),
+                            inSession = inSession,
+                            onChange = {},
+                            onBack = {},
+                        )
+                    }
                 }
+                ShadowLooper.idleMainLooper()
             }
-            ShadowLooper.idleMainLooper()
         }
     }
 
