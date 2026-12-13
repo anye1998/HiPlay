@@ -170,7 +170,7 @@ export ANDROID_KEY_PASSWORD=…
 ./gradlew :mobile:assembleDebug
 ```
 
-release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTES-NEXT.md`：按名字可达的代码
+release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTES-1.1.2.md`：按名字可达的代码
 还没有 instrumentation 测试兜着）。没给那四个变量时 `assembleRelease` 产出的是未签名包，
 **装不上**，这是刻意的：用一个临时密钥签 release 只会让配对密钥在下次构建后失效。
 

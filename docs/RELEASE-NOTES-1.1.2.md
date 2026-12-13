@@ -1,6 +1,25 @@
-# HiPlay 1.1.2（未发布）
+# HiPlay 1.1.2
 
 本轮没有协议改动，全部是稳定性、兼容性、体积与仓库治理。每条都注明依据，方便回查。
+
+## 审核后补做的部分
+
+这一版来自一次外部审核，合并前逐条核过代码与说法。审核自己的文字有六处与它带的代码不一致，已改：
+README/BUILD 声称 release 开了 R8（实际是故意关的）、BUILD 把 CMake 记在 `:shared`（应是 `:hicar-auth`）、
+`scripts/hicar-live.sh` 仍在拉 `Download/DiPlay`（导出目录已改名，取日志会一无所获）、
+`docs/LOCALIZATION.zh-TW.md` 描述了不存在的 `values-zh-rTW/` 与被删掉的资产、
+`docs/HICAR_MIGRATION.md` 说自定义 action 仍可用（实测在 API 29 上被签名权限拒绝）、
+清单注释暗示第三方门已关（`HiCarUsbAttachAlias` 仍可被任意 UID 显式启动）。
+
+另外补了两处：`HiCarController.redial` 在 BLE 扫描回调线程被读，加了 `@Volatile`（漏掉的表现恰好是
+"听到广播却不拨"）；版本号跳了却没有 CHANGELOG 段，已补。
+
+## 发布用的包
+
+发行资产是 **debug 签名**的 `hiplay-1.1.2-debug.apk`（versionCode 77，18 735 398 字节，
+签名 SHA-1 `fc212363…58c`），可以覆盖 1.0.x / 1.1.x 安装，HiChain 配对不会掉。
+`android-release.yml` 用 release keystore 打的那个包签名不同，装不进已有 debug 安装，因此不作为发行资产。
+
 
 ## 崩溃与卡顿
 

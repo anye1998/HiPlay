@@ -105,7 +105,7 @@ Reports land in `shared|common|mobile/build/reports/lint-results-debug.html` (te
 Release builds are **not** shrunk. Enabling R8 needs proof that the code reachable only by name
 survives — the `app_process` entry points, the HiChain JNI, the `SystemProperties` reflection, and the
 log text built from enum `name` values — and no instrumentation test covers an obfuscated build on a
-car. `docs/RELEASE-NOTES-NEXT.md` records the reasoning. Sign a release with these variables:
+car. `docs/RELEASE-NOTES-1.1.2.md` records the reasoning. Sign a release with these variables:
 
 | Variable | Value |
 | --- | --- |
