@@ -130,11 +130,12 @@ build output.
 Releases are cut by hand, from an APK built and signed on a machine that already has the head unit's
 key. That is not laziness: **an APK built by CI cannot be installed over an existing install.**
 
-- The debug APK on a runner is signed with a key generated for that one job (`~/.android/debug.keystore`
-  is created fresh on every run), so it is not the key the car trusts.
-- The release APK on a runner is signed with the release key, which is a *different* key from the
-  debug one the car has been running. Installing it means uninstalling first, and that deletes
-  `files/hicar-huks` — the HiChain pairing, which then has to be done again with a six-digit code.
+- With the four secrets set, a runner signs **both** variants with the release key — `mobile/build.gradle.kts`
+  gives that signing config to `debug` as well, so a CI debug build keeps one identity instead of a
+  fresh one per job. Without the secrets, `debug` falls back to AGP's throwaway key.
+- Either way it is not `fc212363…58c`, the key the car has been running. Installing it means
+  uninstalling first, and that deletes `files/hicar-huks` — the HiChain pairing, which then has to be
+  done again with a six-digit code.
 
 So `.github/workflows/android-release.yml` only builds and keeps the APKs as workflow artifacts; it
 has no publish job and does not trigger on tags. The steps for a real release are:

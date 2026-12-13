@@ -1,11 +1,12 @@
 name: Android APK
 
 # Main-branch pushes and manual runs build the app and keep the APKs as workflow artifacts. Nothing
-# here publishes a release, and that is deliberate: an APK built on a runner is signed either with a
-# throwaway debug key generated for that one job or with the release key, and neither is the key the
-# head unit already trusts. Installing either one over an existing install means uninstalling first,
-# which drops the HiChain pairing (`files/hicar-huks`). Releases are cut from a locally built,
-# locally signed APK - see docs/BUILD.md, "Publishing a release".
+# here publishes a release, and that is deliberate: an APK built on a runner is signed with the
+# release key when the four secrets are set (mobile/build.gradle.kts gives that config to `debug` too,
+# so a CI debug build keeps one identity) or with AGP's throwaway debug key when they are not. Either
+# way it is not the key the head unit already trusts, so installing it over an existing install means
+# uninstalling first, which drops the HiChain pairing (`files/hicar-huks`). Releases are cut from a
+# locally built, locally signed APK - see docs/BUILD.md, "Publishing a release".
 on:
   push:
     branches: [main]
