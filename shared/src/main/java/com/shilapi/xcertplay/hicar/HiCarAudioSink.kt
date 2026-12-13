@@ -170,11 +170,23 @@ internal class HiCarAudioSink(
             frame.wipe()
             return
         }
-        lane(frame.route).enqueue(frame)
+        // The lane is looked up and created under the same lock `close()` takes, so a frame that
+        // passes the `closed` check cannot create a lane after the shutdown snapshot was taken.
+        val lane = synchronized(lanes) {
+            if (closed) null else lanes.getOrPut(frame.route) { Lane(frame.route) }
+        }
+        if (lane == null) {
+            frame.wipe()
+            return
+        }
+        lane.enqueue(frame)
     }
 
     fun reset() {
-        for (lane in lanes.values) lane.reset()
+        // `lanes` is a plain map: it is read from the focus callback's thread and written from the
+        // audio receive thread, so every traversal has to be a snapshot taken under the lock.
+        val snapshot = synchronized(lanes) { lanes.values.toList() }
+        for (lane in snapshot) lane.reset()
     }
 
     /**
@@ -231,7 +243,7 @@ internal class HiCarAudioSink(
 
     /** True when guidance has a lane of its own: the router's evidence, or a navigation lane existing. */
     private fun navigationSplit(): Boolean =
-        splitEvidence() || synchronized(lanes) { lanes.containsKey(HiCarAudioRoute.NAVIGATION) }
+        splitEvidence() || laneExists(HiCarAudioRoute.NAVIGATION)
 
     /** How long the current prompt has been talking, which is what the grace is measured against. */
     private fun promptAgeMillis(): Long =
@@ -296,16 +308,22 @@ internal class HiCarAudioSink(
     override fun close() {
         if (closed) return
         closed = true
-        for (lane in lanes.values) lane.close()
-        lanes.clear()
+        // Snapshot under the lock, then shut the lanes down outside it: `lane()` must not be able to
+        // add one behind the sweep, and closing a lane joins its thread, which must not hold a lock
+        // the audio thread needs to finish.
+        val snapshot = synchronized(lanes) {
+            val taken = lanes.values.toList()
+            lanes.clear()
+            taken
+        }
+        for (lane in snapshot) lane.close()
         abandonFocus()
     }
 
     // ------------------------------------------------------------------ lanes
 
-    private fun lane(route: HiCarAudioRoute): Lane = synchronized(lanes) {
-        lanes.getOrPut(route) { Lane(route) }
-    }
+    /** True when a lane for this purpose already exists; the map is read under its lock. */
+    private fun laneExists(route: HiCarAudioRoute): Boolean = synchronized(lanes) { lanes.containsKey(route) }
 
     /**
      * One purpose's player.
@@ -324,6 +342,9 @@ internal class HiCarAudioSink(
         private var encoding = AudioFormat.ENCODING_PCM_16BIT
         private var decoded = 0L
         private var appliedVolume = -1f
+
+        /** Reused by [write]; only ever touched on this lane's playback thread. */
+        private var scratch = ByteArray(0)
 
         /** The channel the current track was built on, and what it plays, so a change can be seen. */
         private var builtStream = Int.MIN_VALUE
@@ -361,7 +382,12 @@ internal class HiCarAudioSink(
         fun close() {
             closed = true
             worker?.let { thread ->
-                runCatching { thread.join(300) }
+                // Interrupt first: a lane waiting on `queue.poll` wakes at once, and a lane blocked in
+                // `AudioTrack.write` still gets at most the short join below. `close()` runs on the
+                // caller's thread (the stop path is the main thread), so the wait is bounded tightly:
+                // five lanes at 300 ms each used to be a second and a half of frozen screen.
+                runCatching { thread.interrupt() }
+                runCatching { thread.join(CLOSE_JOIN_MILLIS) }
                 worker = null
             }
             queue.forEach { it.wipe() }
@@ -618,12 +644,13 @@ internal class HiCarAudioSink(
             val pcm = buffer ?: return
             if (route == HiCarAudioRoute.MEDIA && (paused || !focused)) return
             if (!pcm.hasRemaining()) return
-            // AudioTrack can only multiply through a byte array: the buffer has to be copied out,
-            // changed, and written back. This is the one allocation the gain feature adds, and it
-            // only happens while the car is moving.
-            val samples = ByteArray(pcm.remaining())
-            pcm.get(samples)
-            writeSamples(samples)
+            // AudioTrack can only take a byte array, so the buffer has to be copied out — but not
+            // allocated every block: one scratch buffer per lane, grown on demand, is enough. The
+            // allocation itself used to be paid 25 times a second per lane for the whole session.
+            val needed = pcm.remaining()
+            if (scratch.size < needed) scratch = ByteArray(needed)
+            pcm.get(scratch, 0, needed)
+            writeSamples(scratch, needed)
         }
 
         /**
@@ -648,7 +675,7 @@ internal class HiCarAudioSink(
         }
 
         /** Applies the speed gain and the output level, then blocks until the track takes every byte. */
-        private fun writeSamples(samples: ByteArray) {
+        private fun writeSamples(samples: ByteArray, size: Int = samples.size) {
             val audio = track ?: return
             val speedDb = speedGainFor(route)
             val levelDb = levelGainFor(route)
@@ -656,7 +683,7 @@ internal class HiCarAudioSink(
             // A non-media lane making a sound is what the music has to make room for.
             if (route != HiCarAudioRoute.MEDIA) holdDuck()
             var written = 0
-            val stats = HiCarPcmGain.applyPcm16(samples, 0, samples.size, gain)
+            val stats = HiCarPcmGain.applyPcm16(samples, 0, size, gain)
             if (gain != 0.0 && stats.limited > 0 && (decoded <= 3 || decoded % 400 == 0L)) {
                 onLog(
                     HiCarAudioText.limiter(
@@ -670,8 +697,8 @@ internal class HiCarAudioSink(
                 )
             }
             var offset = 0
-            while (offset < samples.size && !closed && !this@HiCarAudioSink.closed) {
-                val count = audio.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+            while (offset < size && !closed && !this@HiCarAudioSink.closed) {
+                val count = audio.write(samples, offset, size - offset, AudioTrack.WRITE_BLOCKING)
                 if (count < 0) throw IOException("audio write failed")
                 if (count == 0) break
                 offset += count
@@ -916,6 +943,9 @@ internal class HiCarAudioSink(
 
         /** How long an idle lane waits before it re-checks its volume. */
         const val IDLE_POLL_MILLIS = 100L
+
+        /** The longest a stopping session waits for one playback thread; see [Lane.close]. */
+        const val CLOSE_JOIN_MILLIS = 80L
 
         /** Music drops to about -10 dB while a prompt is talking. */
         const val DUCK_LEVEL = 0.32f

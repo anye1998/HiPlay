@@ -162,10 +162,13 @@ fun SetupScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                // weight(1f, fill = false): without it the hint keeps its single-line intrinsic width
+                // and pushes the link past the right edge, where it is clipped on a 1080-wide screen.
                 Text(
                     stringResource(R.string.setup_log_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = UiSpace.row),
                 )
                 TextButton(onClick = onOpenLog) { Text(stringResource(R.string.setup_log_link)) }
             }

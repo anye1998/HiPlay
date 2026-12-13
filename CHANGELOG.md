@@ -1,3 +1,67 @@
+# 1.1.2 — the teardown race, the API-24 holes, and a repository that describes itself correctly
+
+No protocol change. This version is the result of an outside review, applied selectively: every
+item below was checked against this tree before it was kept, and several of the review's own
+statements contradict the code it shipped with (listed at the end).
+
+- **`HiCarAudioSink`'s lane map was traversed without its lock.** `reset()` and `close()` iterated a
+  plain `LinkedHashMap` while the audio receive thread could add a lane, so stopping the receiver - on
+  the main thread - could throw `ConcurrentModificationException`. Reads, writes and the "is it
+  closed" decision now happen under one lock, and both traversals take a snapshot.
+- **`offer()` and `close()` raced over lane creation.** A frame that passed the `closed` check could
+  create a lane after the shutdown sweep. The check and the `getOrPut` are one critical section now.
+- **The stop path no longer holds the main thread.** Each lane joins for 80 ms instead of 300 (five
+  lanes plus the video sink used to be up to 1.8 s), and both threads are interrupted first so an
+  idle `poll` wakes at once.
+- **No allocation per audio block.** Each lane keeps one scratch buffer, grown on demand, instead of
+  a fresh `ByteArray` 25 times a second.
+- **`SurfaceTexture(boolean)` is API 26.** On Android 7.x the video sink threw `NoSuchMethodError` on
+  the first frame; it now declines the display service with a log line, so 7.x keeps everything but
+  the picture. `README.md` says so in the requirements table.
+- **Two more API 26 calls guarded**: `LocalOnlyHotspot` is only offered as a fallback backend from
+  Android 8.0 on, and `Process.waitFor(timeout)` falls back to the unbounded call on 7.x.
+- **A pairing code could be non-ASCII.** `String.format("%06d")` followed the device locale; a locale
+  with its own digits produced a code the phone could not match. `Locale.ROOT` now.
+- **`RECEIVER_NOT_EXPORTED`** on the USB permission receiver from Android 13 on: without it the
+  registration throws, `runCatching` hides it, and the USB grant result never arrives.
+- **`usesCleartextTraffic` is gone.** It never applied to raw sockets and only lowered the app's
+  posture; `network_security_config.xml` refuses cleartext except loopback. Verified: this app makes
+  no HTTP request at all.
+- **`HiCarHostActivity` is no longer exported.** The `…action.HICAR_HOST` door became an alias with a
+  signature-level permission. The launcher aliases, the USB attach alias, the settings doorway and the
+  USB receiver are all in this package, so nothing the driver does changes. The USB alias stays open
+  on purpose — the system cannot hold a signature permission — and the manifest comment says so.
+- **Exports moved to `Download/HiPlay`**, and `canWritePublicDownloads` now says "Android 9 and older".
+  The old condition claimed Android 11+ could write the folder with a plain `File`, which scoped
+  storage refuses; the fallback only ever looked like it worked because MediaStore ran first.
+- **Dead dependencies removed**: `media3-exoplayer`, `media3-exoplayer-hls`, `media3-ui`,
+  `work-runtime`, `jmdns`, `bouncycastle` — zero references in the tree. The debug APK drops from
+  26.3 MB to 18.7 MB.
+- **CI**: lint now gates all three modules (it is green: warnings only, after the `MissingPermission`
+  suppressions that document the runtime checks), and the checks workflow fetches the pinned HiChain
+  sources — without them every check passed on an APK that could not authenticate.
+- **The publisher refuses unsigned releases**: `publish` now requires `needs.build.outputs.signed`.
+- **Repo hygiene**: the DiPlay-era `build-android-tv.yml`, the issue templates pointing at
+  `shihabal3amri/DiPlay`, the CarPlay `DIPLAY_AUTH_ASSETS_DIR` path, the `Theme.Xcertplay` name, the
+  unreferenced `settings-backup.html` / `settings-code.html` / `navigation_test.pcm`, and
+  `rootProject.name = "xcertplay"` are all gone.
+
+Corrections made on top of the review, because its own text contradicted its code: `README.md` and
+`docs/BUILD.md` still said release builds run R8 (they do not — 1.1.2 keeps them unshrunk), `BUILD.md`
+credited CMake to `:shared` (it is `:hicar-auth`; `:shared` uses ndk-build), `scripts/hicar-live.sh`
+still pulled from `Download/DiPlay` after the folder was renamed, and `docs/LOCALIZATION.zh-TW.md`
+documented a `values-zh-rTW/` tree and a deleted asset that do not exist. The release notes'
+`SurfaceTexture`/`waitFor`/`LocalOnlyHotspot` claims were verified against the API levels in this
+tree; the "45 lint errors" figure was not reproduced in full, but lint does go from red to green.
+
+Not adopted: enabling R8 (no instrumentation test for an obfuscated build on a car), the
+`hiplay-src` version bump to 77 without a matching `CHANGELOG` section (this section is it), and the
+review's claim that closing `…action.HICAR_HOST` closes the third-party door — the USB attach alias
+still opens the same screen, and the manifest now says so instead.
+
+451 unit tests (shared 408, common 43), unchanged: the review added none, and the concurrency fix
+above has no test that can fail without a device. Version 1.1.2 / 77.
+
 # 1.1.1 — the wired link's own diagnosis
 
 The cable session of 2026-12-10 22:02 ended by itself, recovered after a re-plug, and this tree

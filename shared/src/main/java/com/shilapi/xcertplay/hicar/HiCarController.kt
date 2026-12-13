@@ -210,7 +210,7 @@ class HiCarController(
      */
     @Volatile private var reverseSocket: android.bluetooth.BluetoothSocket? = null
 
-    private var hotspot: WirelessHotspotManager? = null
+    @Volatile private var hotspot: WirelessHotspotManager? = null
 
     /**
      * Stops the unit's own periodic Wi-Fi search while a Wi-Fi Direct group is up.
@@ -227,18 +227,23 @@ class HiCarController(
      * network ADB — see `docs/SMOOTH_WIRELESS.md` §5.
      */
     private var scanPause: WifiScanPause? = null
-    private var services: HiCarRfcommServices? = null
-    private var advertiser: HiCarBleAdvertiser? = null
-    private var probe: HiCarAdvertisementProbe? = null
+    @Volatile private var services: HiCarRfcommServices? = null
+    @Volatile private var advertiser: HiCarBleAdvertiser? = null
+    @Volatile private var probe: HiCarAdvertisementProbe? = null
 
     /** Created only after the access point is up, so it can never answer with a placeholder offer. */
-    private var liveNetwork: HiCarNetworkNegotiator? = null
+    // Everything below is written by one thread (setup, network, or the RFCOMM reader) and read by
+    // another (the session page, the media clients, the stop path). `@Volatile` is what makes the
+    // hand-over visible on a device with a weak memory model: without it a freshly opened access point
+    // or a closed speaker can stay invisible to the reader that needs it, and the failure looks like
+    // "the link sometimes does not come up".
+    @Volatile private var liveNetwork: HiCarNetworkNegotiator? = null
 
     /** The three TCP endpoints the phone dials after authentication; null until the AP is ready. */
-    private var dmsdp: HiCarDmsdpEndpoints? = null
+    @Volatile private var dmsdp: HiCarDmsdpEndpoints? = null
 
     /** What the phone was told about the access point; the media clients bind to [ownerAddress]. */
-    private var liveOffer: HiCarNetworkOffer? = null
+    @Volatile private var liveOffer: HiCarNetworkOffer? = null
 
     /**
      * Guards the access point coming up late.
@@ -254,7 +259,7 @@ class HiCarController(
     @Volatile private var networkStarted = false
 
     /** The H.264 sink, created on first use so the phone can be offered the display service. */
-    private var video: HiCarVideoSink? = null
+    @Volatile private var video: HiCarVideoSink? = null
 
     /**
      * What this receiver asks the phone for. 1080p unless the screen cannot show it.
@@ -318,7 +323,7 @@ class HiCarController(
 
     /** At most one video session at a time, however many control connections arrive. */
     private val mediaBusy = AtomicBoolean(false)
-    private var hisight: HiCarHiSightClient? = null
+    @Volatile private var hisight: HiCarHiSightClient? = null
 
     /** Whether the phone's `his_uibc_capability` answer included key events. */
     @Volatile private var keyInputSelected = false
@@ -331,7 +336,7 @@ class HiCarController(
     @Volatile private var liveMicrophone: HiCarMicrophone? = null
 
     /** The speaker of the current session; kept here so navigation focus can move its route. */
-    private var speaker: HiCarAudioSink? = null
+    @Volatile private var speaker: HiCarAudioSink? = null
 
     /**
      * The speed-linked music gain of the current session, if it is on.
@@ -340,8 +345,7 @@ class HiCarController(
      * opened *during* a connection: [refreshSpeedVolume] has to reach the running audio path, and
      * the media object is not reachable from the screen.
      */
-    private var speedMonitor: HiCarSpeedMonitor? = null
-
+    @Volatile private var speedMonitor: HiCarSpeedMonitor? = null
     /**
      * Watches the USB host port while the receiver runs.
      *
@@ -349,9 +353,8 @@ class HiCarController(
      * thing that has to exist is that interface - everything above it can be built on evidence.
      */
     private var usb: HiCarUsbLink? = null
-
     /** The wired session, when the driver has turned it on; the diagnostic probe otherwise. */
-    private var wired: HiCarWiredLink? = null
+    @Volatile private var wired: HiCarWiredLink? = null
 
     /**
      * Whether the wireless half of this run is wanted.
@@ -367,16 +370,23 @@ class HiCarController(
     private val arbiter = HiCarTransportArbiter()
 
     /** The DMSDP listeners bound to the tunnel's address, when the cable is carrying the session. */
-    private var wiredEndpoints: HiCarDmsdpEndpoints? = null
+    @Volatile private var wiredEndpoints: HiCarDmsdpEndpoints? = null
 
     /** The nearby handshake of the cable's control channel; null while no phone is connected to it. */
     @Volatile private var cableControl: HiCarCableControl? = null
 
     /** The listener on the port the car-info block named. Kept so a cable going down closes it. */
-    private var cableControlListener: java.net.ServerSocket? = null
+    @Volatile private var cableControlListener: java.net.ServerSocket? = null
 
-    /** Dials a known phone when its Bluetooth link comes up; owned by the run, not the round. */
-    private var redial: HiCarAutoReconnect? = null
+    /**
+     * Dials a known phone when its Bluetooth link comes up; owned by the run, not the round.
+     *
+     * Volatile because the advertisement probe's callback reads it from the BLE scanner's thread
+     * (`redial?.dialAdvertising`), while it is written here on the round's own thread. A stale null
+     * would mean an advertising phone is heard and never dialled — the exact symptom that took three
+     * logs to find, so it must not be reintroduced by a memory-visibility bug.
+     */
+    @Volatile private var redial: HiCarAutoReconnect? = null
 
     /**
      * The head unit's navigation stream type.
@@ -1213,15 +1223,20 @@ class HiCarController(
      * attempt records why it was not used.
      */
     private fun openAccessPoint(): WirelessHotspotInfo? {
-        val outcome = HiCarAccessPoints.open(
-            backends = listOf(
+        val backends = buildList {
+            add(
                 HiCarAccessPoints.Backend("Wi-Fi Direct") {
                     WifiP2pGroupManager(appContext, onLog, WifiP2pChannels.AUTO_5_GHZ)
                 },
-                HiCarAccessPoints.Backend("local-only hotspot") {
-                    LocalOnlyHotspotManager(appContext, onLog)
-                },
-            ),
+            )
+            // LocalOnlyHotspot arrived in Android 8.0; on 7.x the manager is not even instantiable,
+            // so the fallback is left out rather than attempted and failed.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(HiCarAccessPoints.Backend("local-only hotspot") { LocalOnlyHotspotManager(appContext, onLog) })
+            }
+        }
+        val outcome = HiCarAccessPoints.open(
+            backends = backends,
             timeoutMillis = config.networkTimeoutMillis,
             accepted = { frequency -> HiCarNetworkOffer.frequencyMask(frequency) != 0 },
             log = onLog,
@@ -1997,6 +2012,7 @@ class HiCarController(
      * reach the car over BR/EDR. Without this in the heartbeat, an expired window looks exactly like a
      * phone that ignored us.
      */
+    @Suppress("MissingPermission")
     private fun discoverableState(): String {
         val adapter = appContext.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
             ?: return "unknown(no adapter)"
@@ -2110,6 +2126,7 @@ class HiCarController(
      * inventing a label: a phone that shows the channel's name shows its own. When the name cannot
      * be read this side falls back to its own, which is still non-empty — the phone only echoes it.
      */
+    @Suppress("MissingPermission")
     private fun businessTag(device: android.bluetooth.BluetoothDevice?): ByteArray =
         (runCatching { device?.name }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             ?: config.deviceName.takeIf { it.isNotBlank() }

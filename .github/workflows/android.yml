@@ -22,8 +22,22 @@ jobs:
         with:
           packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests, lint and source-only debug build
-        run: ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug :mobile:assembleDebug --stacktrace
+      # The HiChain engine is third-party C that is not committed. Without it every check below still
+      # passes and the APK still builds, but the artifact cannot authenticate at all — the reason an
+      # early debug APK reported "the native engine is not in this build".
+      - name: Cache the pinned HiChain engine sources
+        uses: actions/cache@v4
+        with:
+          path: hicar-auth/src/main/cpp/third_party
+          key: hichain-${{ hashFiles('scripts/fetch-hichain-sources.py') }}
+      - name: Fetch the pinned HiChain engine sources
+        run: |
+          python3 scripts/fetch-hichain-sources.py
+          python3 scripts/fetch-hichain-sources.py --verify
+      - name: Unit tests, lint and debug build
+        # Lint runs on every module that has code. Gating only `:mobile` used to report "No issues
+        # found" while `:shared` and `:common` failed with 45 errors between them.
+        run: ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :shared:lintDebug :common:lintDebug :mobile:lintDebug :mobile:assembleDebug --stacktrace
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -32,4 +46,6 @@ jobs:
           path: |
             shared/build/reports/tests/
             common/build/reports/tests/
+            shared/build/reports/lint-results-debug.html
+            common/build/reports/lint-results-debug.html
             mobile/build/reports/lint-results-debug.html

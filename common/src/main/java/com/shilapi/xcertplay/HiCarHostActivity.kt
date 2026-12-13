@@ -1282,6 +1282,7 @@ class HiCarHostActivity : ComponentActivity() {
      * but the app does not hold, and whatever else the vendor stack throws. None of them should turn a
      * diagnostic step into a crash.
      */
+    @Suppress("MissingPermission")
     private fun requestDiscoverable() {
         val mode = runCatching { bluetoothAdapter?.scanMode }.getOrNull()
         if (mode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE) {
@@ -1311,6 +1312,7 @@ class HiCarHostActivity : ComponentActivity() {
      * way, because that is where the phone authenticates, but no advertisement and no access point
      * are offered until the driver turns the wireless half on.
      */
+    @Suppress("MissingPermission")
     private fun startReceiver(wireless: Boolean = true) {
         if (running) return
         // Last gate before anything opens a radio. Every caller is supposed to ask first, but this
@@ -1765,6 +1767,9 @@ class HiCarHostActivity : ComponentActivity() {
      * is what stops the head unit from acting on it too — a "next" that skips both the phone's track
      * and the car's own radio is worse than either alone.
      */
+    // androidx marks `dispatchKeyEvent` as restricted to its own group, but overriding it is the only
+    // hook that sees a steering-wheel key before the view hierarchy — which is the whole point here.
+    @Suppress("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (handleMediaKey(event, "window")) return true
         return super.dispatchKeyEvent(event)
@@ -1923,7 +1928,7 @@ class HiCarHostActivity : ComponentActivity() {
     /**
      * Writes the session log to a file the driver can retrieve.
      *
-     * Storage order is the app's existing diagnostic one (Downloads/DiPlay through MediaStore, then
+     * Storage order is the app's existing diagnostic one (Downloads/HiPlay through MediaStore, then
      * the public folder, then app-specific external storage, then internal), so this screen gains no
      * new permission and no document-picker dependency.
      */
@@ -2065,7 +2070,7 @@ class HiCarHostActivity : ComponentActivity() {
         if (running) stopReceiver()
         val store = getDir("hicar-huks", MODE_PRIVATE)
         store.listFiles()?.forEach { file -> file.delete() }
-        pin = String.format("%06d", java.security.SecureRandom().nextInt(1_000_000))
+        pin = String.format(Locale.ROOT, "%06d", java.security.SecureRandom().nextInt(1_000_000))
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString(KEY_PIN, pin).apply()
         log.clear()
         appendLog("Pairing reset: new code $pin, stored trust removed")
@@ -2074,7 +2079,9 @@ class HiCarHostActivity : ComponentActivity() {
     private fun storedPin(): String {
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         preferences.getString(KEY_PIN, null)?.takeIf { PIN_PATTERN.matches(it) }?.let { return it }
-        val generated = String.format("%06d", java.security.SecureRandom().nextInt(1_000_000))
+        // Locale.ROOT on purpose: a locale with its own numbering system (Arabic-Indic, for one) would
+        // render the code as non-ASCII digits, and the phone compares the six ASCII digits it was sent.
+        val generated = String.format(Locale.ROOT, "%06d", java.security.SecureRandom().nextInt(1_000_000))
         preferences.edit().putString(KEY_PIN, generated).apply()
         return generated
     }

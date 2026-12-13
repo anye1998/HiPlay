@@ -1,3 +1,8 @@
+// The scan starts only when `missingPermissions` is empty, and every call is wrapped so a revocation
+// between the check and the call becomes a returned failure instead of a crash. Lint cannot follow
+// that, so its warning is suppressed here.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay.hicar
 
 import android.annotation.SuppressLint

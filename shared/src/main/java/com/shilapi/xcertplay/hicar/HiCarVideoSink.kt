@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.hicar
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import java.io.IOException
@@ -99,6 +100,14 @@ class HiCarVideoSink(
         // usable surface left, so leaving it alive would leak one texture per failed start.
         ownedTexture?.let { runCatching { it.release() } }
         ownedTexture = null
+        // `SurfaceTexture(boolean)` — a texture with no GL context behind it — was added in API 26.
+        // Android 7.x has no equivalent, and calling it there is a `NoSuchMethodError` at the first
+        // frame rather than a picture. Such a unit keeps working without video: the display service
+        // is simply not announced, and the window path in `attach` takes over on any version.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            onLog("video: this Android version has no detached texture; the display service is not announced")
+            return false
+        }
         return try {
             val created = SurfaceTexture(false)
             created.setDefaultBufferSize(outputWidth, outputHeight)
@@ -208,30 +217,56 @@ class HiCarVideoSink(
     private fun startDecoder() {
         releaseCodec()
         val target = surface ?: return
-        try {
-            val decoder = MediaCodec.createDecoderByType(MIME)
-            val format = MediaFormat.createVideoFormat(MIME, outputWidth, outputHeight)
-            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_ACCESS_UNIT)
-            format.setInteger("low-latency", 1)
-            decoder.configure(format, target, null, 0)
-            decoder.start()
-            codec = decoder
-            running = true
-            ready = true
-            received = 0
-            rendered = 0
-            dropped = 0
-            val token = generation
-            worker = Thread({ decode(decoder, token) }, "hicar-video-decoder").also {
-                it.isDaemon = true
-                it.start()
+        // Huawei's hisi OMX decoder refuses the configure outright when it is handed the
+        // low-latency hint: OMX.hisi.video.decoder.avc answers OMX_ErrorUndefined while still
+        // CONFIGURING, which arrives here as a CodecException and used to leave the display
+        // service unannounced on the whole device. A Qualcomm head unit and the emulator's
+        // software decoder both accept the hint, so the answer is not "drop it" but "step down
+        // until one configure is accepted", and say which one worked in the log.
+        val attempts = listOf(
+            "low latency" to mediaFormat(lowLatency = true, maxInputSize = true),
+            "no low latency" to mediaFormat(lowLatency = false, maxInputSize = true),
+            "bare" to mediaFormat(lowLatency = false, maxInputSize = false),
+        )
+        var lastFailure: Exception? = null
+        for ((label, format) in attempts) {
+            val decoder = runCatching { MediaCodec.createDecoderByType(MIME) }.getOrElse { failure ->
+                onDecoderFailure("start", failure as? Exception ?: RuntimeException(failure))
+                return
             }
-            onLog("HiSight: H.264 decoder ready (${outputWidth}×$outputHeight)")
-        } catch (failure: IOException) {
-            onDecoderFailure("start", failure)
-        } catch (failure: RuntimeException) {
-            onDecoderFailure("start", failure)
+            try {
+                decoder.configure(format, target, null, 0)
+                decoder.start()
+                codec = decoder
+                running = true
+                ready = true
+                received = 0
+                rendered = 0
+                dropped = 0
+                val token = generation
+                worker = Thread({ decode(decoder, token) }, "hicar-video-decoder").also {
+                    it.isDaemon = true
+                    it.start()
+                }
+                onLog("HiSight: H.264 decoder ready (${outputWidth}×$outputHeight, $label)")
+                return
+            } catch (failure: Exception) {
+                // A decoder that refused the configure holds no usable state; drop it before the
+                // next attempt so a second create cannot land on the same rejected instance.
+                lastFailure = failure
+                runCatching { decoder.stop() }
+                runCatching { decoder.release() }
+            }
         }
+        onDecoderFailure("start", lastFailure ?: IOException("no decoder accepted any format"))
+    }
+
+    /** The three shapes [startDecoder] tries, in order, from the most to the least demanding. */
+    private fun mediaFormat(lowLatency: Boolean, maxInputSize: Boolean): MediaFormat {
+        val format = MediaFormat.createVideoFormat(MIME, outputWidth, outputHeight)
+        if (maxInputSize) format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_ACCESS_UNIT)
+        if (lowLatency) format.setInteger("low-latency", 1)
+        return format
     }
 
     private fun decode(decoder: MediaCodec, token: Int) {
@@ -313,7 +348,8 @@ class HiCarVideoSink(
         running = false
         decoded = false
         worker?.let { thread ->
-            runCatching { thread.join(300) }
+            runCatching { thread.interrupt() }
+            runCatching { thread.join(CLOSE_JOIN_MILLIS) }
             worker = null
         }
         codec?.let { decoder ->
@@ -331,6 +367,9 @@ class HiCarVideoSink(
         const val MIME = "video/avc"
         const val MAX_ACCESS_UNIT = 2 * 1024 * 1024
         const val QUEUE_FRAMES = 8
+
+        /** The longest a stopping session waits for the decode thread; see [releaseCodec]. */
+        const val CLOSE_JOIN_MILLIS = 80L
 
         /** True when the access unit carries only SPS/PPS and should not be presented. */
         fun onlyConfig(data: ByteArray): Boolean {

@@ -1,10 +1,10 @@
 # 安卓车机上的 HiCar 接收端
 
-DiPlay 现在是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安卓车机，扮演华为 HiCar 会话里的
+HiPlay 是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安卓车机，扮演华为 HiCar 会话里的
 「车」这一侧。CarPlay / AirPlay / iAP2 协议栈、HUD 与仪表盘输出、CarPlay 首页都已经从代码里删除，
 剩下的是接收端本体、它的设置页，以及在一台没人试过的车机上把链路拉起来所需要的诊断。
 
-包名 `com.anye1998.hiplay` · Android 7.0+（API 24）· GPL-3.0
+包名 `com.anye1998.hiplay` · Android 7.0+（API 24，画面投影需要 8.0 / API 26）· GPL-3.0
 
 ![设置页：车速增益、按用途分开关、实时速度来源](docs/screenshots/hicar-settings-speed.png)
 
@@ -37,14 +37,14 @@ DiPlay 现在是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安�
   实车上还没拖过滑杆）、主动回连（车机回拨手机）。
   最后一条要说明白：实车上只验证了「手机蓝牙链路**刚刚**连上」这条广播路径，而手机通常在应用启动
   前就已经连上了，那条广播不会再出现 —— 这一半是 1.0.2 分支才补的，尚未上车。
-- **1.0 之后有两轮修复在分支上，还没并进 `main`**（`fix/audio-drop-and-first-prompt` 与
-  `fix/cable-replug-and-wireless-redial`，对应 1.0.1 / 1.0.2）：
+- **1.0.1 / 1.0.2 的修复已经全部并进 `main`，当前版本 1.1.1**（对应提交里的 `fix/audio-drop-and-first-prompt`
+  与 `fix/cable-replug-and-wireless-redial`，两个分支已合并）：
   ① 两条 lane 的播放线程都被同一行日志的格式化异常打死，之后整场静音（12-08 日志里导航 lane 先停，
   音乐 lane 停在 7200 块，此后心跳仍写 `audio=playing`）；
   ② 导航播报的第一声从音乐声道出来（「开始播报」比「手机分流」通知早 5 ms）；
   ③ 拔掉数据线再插回去没有任何反应，只有杀掉应用重进才恢复；
   ④ 无线要人再点一下（见上）。
-  四条都已修，但**只有实车才能确认**，装 1.0.2 那份包才会带上。
+  四条都已修，但**只有实车才能确认**新包在这些场景下的表现。
 - **HUD 与仪表盘输出没有实现。** 它们属于 CarPlay 时期的功能，随那套代码一起删除了。
 
 ## 它能做什么
@@ -116,7 +116,7 @@ Android 6 起 `BluetoothAdapter.getAddress()` 只给 `02:00:00:00:00:00`。所�
 
 | | |
 | --- | --- |
-| 车机 | Android 7.0+（API 24），允许安装 APK，蓝牙 4.0+ 且能发 BLE 广播，Wi-Fi 能开 5 GHz 热点 |
+| 车机 | Android 7.0+（API 24），允许安装 APK，蓝牙 4.0+ 且能发 BLE 广播，Wi-Fi 能开 5 GHz 热点；画面投影需要 Android 8.0（API 26）以上，7.x 上其余功能可用但没有画面 |
 | 手机 | 支持 HiCar 的华为手机。开发机是 Mate 80 Pro Max |
 | 车速（车辆总线） | 厂家自己的轮速通道。比亚迪上是 `autoservice`，需要 adb 或 root；取不到就用定位 |
 | 车速（定位） | 精确定位权限，且能看见天空。隧道里保持最后速度约 45 秒，然后淡回不增益 |
@@ -140,16 +140,19 @@ Android 6 起 `BluetoothAdapter.getAddress()` 只给 `02:00:00:00:00:00`。所�
 无线让位，拔线后自动回到无线。连接页那个按钮只管无线（「停止无线」不会中断正在走线投的画面）。
 
 连接失败时，屏幕和导出的日志会说明停在哪一步。从 **设置 → 诊断 → 导出日志** 导出；Android 10+
-写到 `Downloads/DiPlay`。报告里故意包含连接码（「码被拒」本身就是被排查的失败）。
+写到 `Downloads/HiPlay`。报告里故意包含连接码（「码被拒」本身就是被排查的失败）。
 
 ## 构建
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21-or-newer
-./gradlew :shared:testDebugUnitTest :common:compileDebugKotlin :mobile:assembleDebug
+./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug
 ```
 
-`mobile` 是 APK，`samples/*` 是无关的演示应用。debug 产物是
+仓库路径里不能有空格：`shared` 的 JNI 用 ndk-build，它不接受 `APP_BUILD_SCRIPT` 带空格的路径，
+构建会在配置阶段直接给出这条原因。
+
+`mobile` 是 APK。debug 产物是
 **`mobile/build/outputs/apk/debug/mobile-debug.apk`** —— 已经用本机的 debug 密钥签过名，可以直接装。
 （不需要再 `zipalign` / `apksigner`；如果产物叫 `…-unsigned.apk`，说明签名配置又丢了，见下。）
 
@@ -167,9 +170,9 @@ export ANDROID_KEY_PASSWORD=…
 ./gradlew :mobile:assembleDebug
 ```
 
-release 构建只有旧的 CarPlay 身份需要 `DIPLAY_AUTH_ASSETS_DIR`，这个接收端不用它。没给那四个
-变量时 `assembleRelease` 产出的是未签名包，**装不上**，这是刻意的：用一个临时密钥签 release
-只会让配对密钥在下次构建后失效。
+release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTES-1.1.2.md`：按名字可达的代码
+还没有 instrumentation 测试兜着）。没给那四个变量时 `assembleRelease` 产出的是未签名包，
+**装不上**，这是刻意的：用一个临时密钥签 release 只会让配对密钥在下次构建后失效。
 
 `automotive` 模块与地图示例已于 2026-11-29 删除：它们是 CarPlay 时期的遗留，不属于接收端，
 而且 `automotive` 最后一次能构建是在删 CarPlay 之前。现在仓库只有 `mobile`（APK）、`common`（界面与外壳）、

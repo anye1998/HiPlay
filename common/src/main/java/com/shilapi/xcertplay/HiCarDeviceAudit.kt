@@ -1,3 +1,8 @@
+// The audit is a diagnostic snapshot: every Bluetooth and MAC read here is wrapped in `read {}`,
+// which returns the exception's class name instead of failing the report on a unit where the driver
+// has not granted the nearby-devices permission. Lint cannot see that, so its warning is suppressed.
+@file:Suppress("MissingPermission")
+
 package com.shilapi.xcertplay
 
 import android.Manifest
@@ -320,7 +325,15 @@ internal object HiCarDeviceAudit {
     private fun shell(command: String): String = try {
         val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         val text = process.inputStream.bufferedReader().use { it.readText() }
-        if (process.waitFor(8, TimeUnit.SECONDS)) {
+        // The bounded wait arrived in API 26; a 7.x unit gets the unbounded one, which still returns
+        // because the stream above is closed by the time it is called.
+        val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            process.waitFor(8, TimeUnit.SECONDS)
+        } else {
+            process.waitFor()
+            true
+        }
+        if (finished) {
             text.trim()
         } else {
             process.destroy()
