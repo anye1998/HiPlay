@@ -1,4 +1,4 @@
-# Unreleased - CI builds install over the car's install again
+# Unreleased - CI builds install over the car's install again, and the speed card stops lying
 
 `.github/workflows/android-release.yml` used to publish a GitHub release on every `v*` tag, attaching
 the APK the `release` keystore had just signed. That key is not `fc212363…58c`, so Android refused the
@@ -13,7 +13,14 @@ digest it signed with and says which of the two cases a download is; forks see n
 fall back to AGP's throwaway key. `docs/BUILD.md`, "Signing, and what a CI build can install over",
 lists the secret names and why the key cannot be rotated.
 
-No shipped code changed; 1.1.2 stays the current release.
+- **The speed card printed `0 km/h，来源 无` whenever no session was running**, which reads as a dead
+  speed source. It is not one: the monitor is created with the audio path and dies with it, so out of
+  a session there is no reading at all. The card now names the silence instead of drawing a zero -
+  `未在读取：还没连上手机` out of a session, `本次会话没有在读取车速` inside one (master switch off,
+  or no audio path; the log line is `no speaker in this session`). `SpeedDetailPane` takes
+  `inSession` for that, and `HiCarSettingsScreenTest` draws both states.
+
+No shipped behaviour changed beyond that sentence; 1.1.2 stays the current release.
 
 # 1.1.2 — the teardown race, the API-24 holes, and a repository that describes itself correctly
 
