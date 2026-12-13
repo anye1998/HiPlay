@@ -34,6 +34,11 @@ lists the secret names and why the key cannot be rotated.
   now reports `不可用（the saved probe has no wheel-speed field）` and logs it once. A *missing*
   snapshot is no longer treated the same way: the default address is read instead, which is what
   `BydWheelSpeed.speedCommand` was already falling back to.
+- **The published APK is the `release` variant now**, not `debug`: `versionName` carries no `-debug`,
+  `android:debuggable=false`, and it is 7 MB smaller because Compose's UI tooling is
+  `debugImplementation`. Both variants take the same signing config, so an upgrade still installs in
+  place and keeps the HiChain pairing; local test builds keep the `-debug` suffix on purpose, so a
+  screenshot or a log says which one it came from.
 
 No protocol, audio or connection code changed.
 

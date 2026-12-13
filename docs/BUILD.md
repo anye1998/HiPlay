@@ -160,33 +160,40 @@ upgrades for every existing install, so it stays.
 
 `.github/workflows/android-release.yml` builds and keeps the APKs as workflow artifacts; it has no
 publish job and does not trigger on tags. A release is cut by hand from an APK built on a machine that
-already has the key, so that the published file is exactly the one that was run in a car:
+already has the key, so that the published file is exactly the one that was run in a car.
+
+Since 1.1.3 the published artifact is the **`release` variant**, not `debug`: it carries no `-debug`
+in its version name, is not `android:debuggable`, and is 7 MB smaller because the Compose UI tooling is
+`debugImplementation`. Both variants take the same signing config, so either installs over an existing
+install.
 
 ```sh
 # 1. build, then align and sign with the key the car already trusts
-./gradlew :mobile:assembleDebug
+./gradlew :mobile:assembleRelease
 "$ANDROID_HOME"/build-tools/36.0.0/zipalign -f -p 4 \
-  mobile/build/outputs/apk/debug/mobile-debug.apk build/hiplay-<version>-unsigned.apk
+  mobile/build/outputs/apk/release/mobile-release-unsigned.apk build/hiplay-<version>-unsigned.apk
 "$ANDROID_HOME"/build-tools/36.0.0/apksigner sign \
   --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
   --ks-key-alias androiddebugkey \
-  --out build/hiplay-<version>-debug.apk build/hiplay-<version>-unsigned.apk
+  --out build/hiplay-<version>.apk build/hiplay-<version>-unsigned.apk
 
-# 2. confirm the signer is the one the car already has (SHA-1 fc212363…58c)
-"$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs build/hiplay-<version>-debug.apk
+# 2. confirm the signer is the one the car already has (SHA-1 fc212363…58c) and that the build
+#    carries no debug suffix and no debuggable flag
+"$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs build/hiplay-<version>.apk
+"$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump badging build/hiplay-<version>.apk | head -1
 
 # 3. tag the commit the APK was built from, then attach the APK to a release
 git tag -a v<version> -m "<one line>"
 git push origin v<version>          # may be blocked by a proxy; the ref can be created by API
 gh release create v<version> --verify-tag --title "HiCar 接收端 <version>" \
-  --notes-file docs/RELEASE-NOTES-<version>.md build/hiplay-<version>-debug.apk
+  --notes-file docs/RELEASE-NOTES-<version>.md build/hiplay-<version>.apk
 ```
 
 Verify the upload with the digest GitHub records, which is cheaper than downloading it again:
 
 ```sh
 gh api repos/anye1998/HiPlay/releases/tags/v<version> --jq '.assets[0].digest'
-sha256sum build/hiplay-<version>-debug.apk
+sha256sum build/hiplay-<version>.apk
 ```
 
 ## Verify on a local Android 10 emulator

@@ -156,6 +156,10 @@ export JAVA_HOME=/path/to/jdk-21-or-newer
 **`mobile/build/outputs/apk/debug/mobile-debug.apk`** —— 已经用本机的 debug 密钥签过名，可以直接装。
 （不需要再 `zipalign` / `apksigner`；如果产物叫 `…-unsigned.apk`，说明签名配置又丢了，见下。）
 
+发行资产不是这个 debug 产物：从 1.1.3 起，发布的是 `release` 变体签出来的 `hiplay-<版本>.apk`
+（`versionName` 不带 `-debug`、`android:debuggable=false`，体积也小 7 MB）。两者共用同一套签名配置，
+装上去都能覆盖旧版本。流程见 `docs/BUILD.md` 的 “Publishing a release”。
+
 签名身份要固定：HiChain 的配对密钥存在 `app_hicar-huks` 里，是用应用 UID 加密的，而 UID 跟签名
 绑定。换密钥重新签一次，车机上原有的配对就作废，手机下一次认证会失败。所以：
 
