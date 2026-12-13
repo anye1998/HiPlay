@@ -77,5 +77,6 @@ them. A card belongs to exactly one group, and the group titles come from string
 - Release history: `CHANGELOG.md`, `docs/RELEASE-NOTES-1.1.2.md`.
 - Android-side debugging: `scripts/hicar-live.sh` (pulls the newest report from
   `/sdcard/Download/HiPlay`), `scripts/fetch-hichain-sources.py`.
-- CI: `.github/workflows/android.yml` (checks) and `android-release.yml` (tag builds; a release is only
-  published when it is signed).
+- CI: `.github/workflows/android.yml` (tests, lint, debug build) and `android-release.yml` (main-branch
+  and manual APK builds). **Neither publishes anything**: a runner-signed APK cannot be installed over
+  the head unit's existing install. Releases are cut locally — `docs/BUILD.md`, "Publishing a release".

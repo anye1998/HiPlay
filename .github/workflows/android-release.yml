@@ -1,16 +1,18 @@
 name: Android APK
 
-# Main branch, tags and manual runs all produce APKs. Only tags publish a release. The APK and its
-# checksum are the whole artifact: this app has no update checker, and the download site that used to
-# read a version.json manifest was removed on 2026-12-08.
+# Main-branch pushes and manual runs build the app and keep the APKs as workflow artifacts. Nothing
+# here publishes a release, and that is deliberate: an APK built on a runner is signed either with a
+# throwaway debug key generated for that one job or with the release key, and neither is the key the
+# head unit already trusts. Installing either one over an existing install means uninstalling first,
+# which drops the HiChain pairing (`files/hicar-huks`). Releases are cut from a locally built,
+# locally signed APK - see docs/BUILD.md, "Publishing a release".
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -20,10 +22,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # `publish` may only run for a release that is actually signed: without the secrets the
-    # `release-apk` artifact is `*-unsigned.apk`, which no head unit will install.
-    outputs:
-      signed: ${{ steps.signing.outputs.signed }}
     env:
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -72,11 +70,9 @@ jobs:
               echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
               echo "SIGNED=true"
             } >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No signing secrets: the release APK stays unsigned and is not published as an update."
+            echo "No signing secrets: the release APK will be unsigned. Nothing is published from CI."
             echo "SIGNED=false" >> "$GITHUB_ENV"
-            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build debug and release APKs
@@ -100,6 +96,23 @@ jobs:
         if: failure()
         run: python3 scripts/build_stage_report.py "$RUNNER_TEMP/build.log"
 
+      # Neither APK here can be installed over the head unit's existing install, so say which key
+      # signed it where the artifact is. Otherwise a downloaded CI build fails with
+      # INSTALL_FAILED_UPDATE_INCOMPATIBLE and reads as a broken app.
+      - name: Say which key signed these APKs
+        if: always()
+        run: |
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          for apk in mobile/build/outputs/apk/debug/*.apk mobile/build/outputs/apk/release/*.apk; do
+            [ -f "$apk" ] || continue
+            echo "== $apk"
+            "$SIGNER" verify --print-certs "$apk" | grep -i "SHA-1 digest" || echo "(unsigned)"
+          done
+          echo
+          echo "These are build artifacts, not releases. The key above belongs to this runner:"
+          echo "installing this APK over an existing install needs an uninstall first, and that"
+          echo "drops the HiChain pairing. Releases are cut locally - docs/BUILD.md."
+
       - name: Upload debug APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -115,33 +128,3 @@ jobs:
           name: release-apk
           path: mobile/build/outputs/apk/release/*.apk
           if-no-files-found: warn
-
-  publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      # No checkout: the job only uploads the artifact to a release. It used to check out main so it
-      # could commit version.json there, which no longer happens.
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-apk
-          path: artifacts
-
-      - name: Checksums
-        run: |
-          set -euo pipefail
-          cd artifacts
-          APK=$(ls *.apk | head -1)
-          sha256sum "$APK" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Publish the GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            artifacts/*.apk
-            artifacts/SHA256SUMS.txt
-          fail_on_unmatched_files: true
-          generate_release_notes: true

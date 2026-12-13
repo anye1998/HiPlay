@@ -81,7 +81,10 @@ README/BUILD 声称 release 开了 R8（实际是故意关的）、BUILD 把 CMa
 - 这些 error 中的真实缺陷已按上文修复；其余是 lint 看不到运行时权限检查的误报，按文件/函数加了
   `@Suppress("MissingPermission")` 并写明检查在哪。`dispatchKeyEvent` 的 `RestrictedApi` 同样加了
   注释性抑制。
-- tag 构建在没有签名密钥时不再发布未签名 APK：上传与发布两步都要求 `SIGNED=true`。
+- 不再有任何工作流发布 APK：`publish` 作业已整个删除，tag 也不再触发构建。runner 上签出来的包
+  与车机已信任的密钥不同（debug 密钥每个作业现生成，release 密钥又是另一把），装进已有安装必须先卸载，
+  而卸载会删掉 `files/hicar-huks`，配对得重新做。发行改为本地打包后手动 `gh release create`
+  （见 `docs/BUILD.md` 的 “Publishing a release”）。
 
 ## 品牌与文档
 

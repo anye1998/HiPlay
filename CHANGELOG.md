@@ -1,3 +1,14 @@
+# Unreleased - the release pipeline stops publishing
+
+`.github/workflows/android-release.yml` used to publish a GitHub release on every `v*` tag, attaching
+the APK the `release` keystore had just signed. That APK cannot be installed over the debug-signed
+build the head unit runs: Android insists on an uninstall first, and that deletes `files/hicar-huks`,
+so the HiChain pairing has to be redone with a fresh six-digit code. The tag trigger and the `publish`
+job are gone; the workflow now only builds, keeps the APKs as artifacts, and prints which key signed
+them. Releases are cut locally - `docs/BUILD.md`, "Publishing a release".
+
+No shipped code changed; 1.1.2 stays the current release.
+
 # 1.1.2 — the teardown race, the API-24 holes, and a repository that describes itself correctly
 
 No protocol change. This version is the result of an outside review, applied selectively: every
@@ -40,7 +51,9 @@ statements contradict the code it shipped with (listed at the end).
 - **CI**: lint now gates all three modules (it is green: warnings only, after the `MissingPermission`
   suppressions that document the runtime checks), and the checks workflow fetches the pinned HiChain
   sources — without them every check passed on an APK that could not authenticate.
-- **The publisher refuses unsigned releases**: `publish` now requires `needs.build.outputs.signed`.
+- **Nothing is published from CI.** It was first gated on the signing secret; the `publish` job is now
+  gone entirely, because a runner-signed APK cannot be installed over the head unit's existing install
+  (see "Unreleased" above and `docs/BUILD.md`).
 - **Repo hygiene**: the DiPlay-era `build-android-tv.yml`, the issue templates pointing at
   `shihabal3amri/DiPlay`, the CarPlay `DIPLAY_AUTH_ASSETS_DIR` path, the `Theme.Xcertplay` name, the
   unreferenced `settings-backup.html` / `settings-code.html` / `navigation_test.pcm`, and

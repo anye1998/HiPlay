@@ -115,7 +115,7 @@ car. `docs/RELEASE-NOTES-1.1.2.md` records the reasoning. Sign a release with th
 | `ANDROID_KEY_PASSWORD` | Signing key password |
 
 Keep the keystore and passwords outside Git. Without `ANDROID_KEYSTORE_PATH` the build still runs
-but produces `mobile-release-unsigned.apk`, and the release workflow does not publish it.
+but produces `mobile-release-unsigned.apk`. No workflow publishes an APK: see below.
 
 ```sh
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintRelease :mobile:assembleRelease
@@ -124,6 +124,47 @@ but produces `mobile-release-unsigned.apk`, and the release workflow does not pu
 The output is `mobile/build/outputs/apk/release/mobile-release.apk`.
 The public source archive matches the release tag and excludes signing keys, local configuration and
 build output.
+
+## Publishing a release
+
+Releases are cut by hand, from an APK built and signed on a machine that already has the head unit's
+key. That is not laziness: **an APK built by CI cannot be installed over an existing install.**
+
+- The debug APK on a runner is signed with a key generated for that one job (`~/.android/debug.keystore`
+  is created fresh on every run), so it is not the key the car trusts.
+- The release APK on a runner is signed with the release key, which is a *different* key from the
+  debug one the car has been running. Installing it means uninstalling first, and that deletes
+  `files/hicar-huks` — the HiChain pairing, which then has to be done again with a six-digit code.
+
+So `.github/workflows/android-release.yml` only builds and keeps the APKs as workflow artifacts; it
+has no publish job and does not trigger on tags. The steps for a real release are:
+
+```sh
+# 1. build, then align and sign with the key the car already trusts
+./gradlew :mobile:assembleDebug
+"$ANDROID_HOME"/build-tools/36.0.0/zipalign -f -p 4 \
+  mobile/build/outputs/apk/debug/mobile-debug.apk build/hiplay-<version>-unsigned.apk
+"$ANDROID_HOME"/build-tools/36.0.0/apksigner sign \
+  --ks ~/.android/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias androiddebugkey \
+  --out build/hiplay-<version>-debug.apk build/hiplay-<version>-unsigned.apk
+
+# 2. confirm the signer is the one the car already has (SHA-1 fc212363…58c)
+"$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs build/hiplay-<version>-debug.apk
+
+# 3. tag the commit the APK was built from, then attach the APK to a release
+git tag -a v<version> -m "<one line>"
+git push origin v<version>          # may be blocked by a proxy; the ref can be created by API
+gh release create v<version> --verify-tag --title "HiCar 接收端 <version>" \
+  --notes-file docs/RELEASE-NOTES-<version>.md build/hiplay-<version>-debug.apk
+```
+
+Verify the upload with the digest GitHub records, which is cheaper than downloading it again:
+
+```sh
+gh api repos/anye1998/HiPlay/releases/tags/v<version> --jq '.assets[0].digest'
+sha256sum build/hiplay-<version>-debug.apk
+```
 
 ## Verify on a local Android 10 emulator
 
