@@ -8,7 +8,29 @@ import kotlin.math.roundToInt
 
 /** Independent reader: does not drain or stop the iPhone dead-reckoning source. */
 object BydClusterSpeedReader {
-    fun observe(context: Context, changed: (Int?) -> Unit): () -> Unit {
+    /**
+     * One poll of the wheel-speed channel.
+     *
+     * [kmh] being null used to be the whole answer, and it is not a useful one: on a head unit the
+     * three ways it goes null are "adb is not authorised", "adbd is not listening on 5555" and "adb
+     * works, the service answered nothing" - and a driver looking at "等待轮速" cannot tell them
+     * apart. The other two fields are carried out of the poll instead of being logged once at W and
+     * forgotten.
+     */
+    internal data class Reading(
+        val kmh: Int? = null,
+        /** The adb handshake of this poll; null before the first attempt finished. */
+        val bus: BydAdbAccess.State? = null,
+        /**
+         * Set when adb is irrelevant because a saved probe snapshot says this unit has no
+         * wheel-speed field. Nothing used to be reported in that case at all.
+         */
+        val blocked: String? = null,
+    )
+
+    internal const val BLOCKED_BY_SNAPSHOT = "the saved probe has no wheel-speed field"
+
+    internal fun observe(context: Context, changed: (Reading) -> Unit): () -> Unit {
         val app = context.applicationContext
         val shell = BydAdbShell("DiPlay-Cluster-Speed")
         val executor = Executors.newSingleThreadScheduledExecutor { task ->
@@ -16,12 +38,25 @@ object BydClusterSpeedReader {
         }
         val poll = executor.scheduleWithFixedDelay({
             val started = SystemClock.elapsedRealtime()
+            var blocked: String? = null
             val speed = runCatching {
-                if (BydVehicleOptions.legacyVehicleProbe(app) &&
-                    BydVehicleFieldStore.load(app)?.supports(BydVehicleField.SPEED) != true) null
-                else BydWheelSpeed.metersPerSecond(shell.run(app, BydWheelSpeed.speedCommand(app)))
+                blocked = reasonWhenProbeBlocks(
+                    legacy = BydVehicleOptions.legacyVehicleProbe(app),
+                    store = BydVehicleFieldStore.load(app),
+                )
+                if (blocked != null) {
+                    null
+                } else {
+                    BydWheelSpeed.metersPerSecond(shell.run(app, BydWheelSpeed.speedCommand(app)))
+                }
             }.getOrNull()
-            changed(if (SystemClock.elapsedRealtime() - started <= 2_000) kmh(speed) else null)
+            changed(
+                Reading(
+                    kmh = if (SystemClock.elapsedRealtime() - started <= 2_000) kmh(speed) else null,
+                    bus = shell.lastAccess?.let { BydAdbAccess.state(it) },
+                    blocked = blocked,
+                ),
+            )
         }, 0, 250, TimeUnit.MILLISECONDS)
         return {
             poll.cancel(false)
@@ -29,6 +64,21 @@ object BydClusterSpeedReader {
             executor.shutdown()
         }
     }
+
+    /**
+     * Why a saved probe snapshot silently disables this reader, or null when it does not.
+     *
+     * `BydVehicleOptions` answers "is the saved address map in charge", and this is the one case
+     * where the map exists but carries no wheel-speed entry: the reader then has no command to run.
+     * Before this it returned null without a log line, an error or any other trace, so the settings
+     * page could only ever say "等待轮速".
+     *
+     * A missing snapshot is *not* a blocker: `BydWheelSpeed.speedCommand` falls back to the default
+     * address in that case, so there is still a command worth running. The old condition treated the
+     * two the same and threw away a readable speed.
+     */
+    internal fun reasonWhenProbeBlocks(legacy: Boolean, store: BydVehicleCapabilities?): String? =
+        if (legacy && store != null && !store.supports(BydVehicleField.SPEED)) BLOCKED_BY_SNAPSHOT else null
 
     internal fun kmh(metersPerSecond: Double?): Int? = metersPerSecond
         ?.takeIf { it.isFinite() && it >= 0 && it * 3.6 <= 300 }

@@ -1,4 +1,4 @@
-# Unreleased - CI builds install over the car's install again, and the speed card stops lying
+# 1.1.3 — the speed card stops lying, and a probe that works parked
 
 `.github/workflows/android-release.yml` used to publish a GitHub release on every `v*` tag, attaching
 the APK the `release` keystore had just signed. That key is not `fc212363…58c`, so Android refused the
@@ -19,8 +19,23 @@ lists the secret names and why the key cannot be rotated.
   `未在读取：还没连上手机` out of a session, `本次会话没有在读取车速` inside one (master switch off,
   or no audio path; the log line is `no speaker in this session`). `SpeedDetailPane` takes
   `inSession` for that, and `HiCarSettingsScreenTest` draws both states.
+- **`试读一次`: both sources can now be checked without connecting a phone.** The live reading only
+  exists inside a session, which is exactly when nobody is verifying that adb, the bus or the GPS
+  answers. `HiCarSpeedProbe` polls the wheel-speed channel once, waits up to six seconds for a
+  location fix, applies no gain and closes everything it opened; the page prints what each half
+  said. A session is not required, and the probe is read-only.
+- **"等待轮速" now says whether adb is the problem.** `BydClusterSpeedReader`'s poll carries the adb
+  handshake (`BydAdbAccess.State`) into `HiCarSpeedStatus.vehicleBus`, so the line reads
+  `等待轮速（adb 已授权）` / `未授权` / `127.0.0.1:5555 连不上` / `只支持 TLS 配对`. Before, that state
+  was logged once at W and never shown, so a granted-but-unused channel and a missing one looked
+  identical.
+- **A saved probe snapshot without a wheel-speed entry no longer fails in silence.** That path
+  returned null with no log, no error and no trace, and the only symptom was "等待轮速" forever. It
+  now reports `不可用（the saved probe has no wheel-speed field）` and logs it once. A *missing*
+  snapshot is no longer treated the same way: the default address is read instead, which is what
+  `BydWheelSpeed.speedCommand` was already falling back to.
 
-No shipped behaviour changed beyond that sentence; 1.1.2 stays the current release.
+No protocol, audio or connection code changed.
 
 # 1.1.2 — the teardown race, the API-24 holes, and a repository that describes itself correctly
 

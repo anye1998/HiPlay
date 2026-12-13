@@ -250,6 +250,26 @@
     <string name="vehicle_unavailable_reason">不可用（%1$s）</string>
     <string name="vehicle_speed_read">已读到轮速</string>
     <string name="vehicle_speed_waiting">等待轮速</string>
+    <string name="vehicle_speed_waiting_bus">等待轮速（adb %1$s）</string>
+    <string name="speed_bus_ready">已授权</string>
+    <string name="speed_bus_not_approved">未授权</string>
+    <string name="speed_bus_off">127.0.0.1:5555 连不上</string>
+    <string name="speed_bus_pairing_only">只支持 TLS 配对</string>
+    <string name="speed_bus_unknown">状态未知</string>
+    <string name="speed_probe_title">试读一次</string>
+    <string name="speed_probe_hint">不用连手机：读一次轮速，同时等一次定位，最多 %1$d 秒。只检查两路能不能取到数，不改音量。</string>
+    <string name="speed_probe_button">开始</string>
+    <string name="speed_probe_running">试读中…</string>
+    <string name="speed_probe_vehicle_kmh">车辆总线：%1$d km/h（adb %2$s）</string>
+    <string name="speed_probe_vehicle_none">车辆总线：没有读数（adb %1$s）</string>
+    <string name="speed_probe_vehicle_unknown">车辆总线：没有读数</string>
+    <string name="speed_probe_blocked">车辆总线：被保存的探测快照挡住（%1$s）</string>
+    <string name="speed_probe_location">定位：%1$s</string>
+    <string name="speed_probe_location_kmh">已启动，%1$.0f km/h</string>
+    <string name="speed_probe_location_no_fix">已启动，但没有定位数据（等了 %1$d 秒）</string>
+    <string name="speed_probe_location_no_permission">没启动：定位权限没给</string>
+    <string name="speed_probe_location_no_provider">没启动：系统没有可用的定位来源</string>
+    <string name="speed_probe_location_not_started">没启动</string>
     <string name="vehicle_disabled_location">未启用（只用定位）</string>
     <string name="vehicle_disabled">未启用</string>
 

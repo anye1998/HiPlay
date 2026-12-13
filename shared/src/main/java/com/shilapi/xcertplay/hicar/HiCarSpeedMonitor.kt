@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.shilapi.xcertplay.hud.BydAdbAccess
 import com.shilapi.xcertplay.hud.BydClusterSpeedReader
 
 /**
@@ -45,10 +46,13 @@ internal class HiCarSpeedMonitor(
 
     @Volatile private var vehicleKmh: Double? = null
     @Volatile private var vehicleAtMillis = 0L
+    @Volatile private var vehicleBus: BydAdbAccess.State? = null
+    @Volatile private var vehicleBlocked: String? = null
     @Volatile private var locationKmh: Double? = null
     @Volatile private var locationAtMillis = 0L
 
     private var vehicleError: String? = null
+    private var blockedLogged = false
     private var locationError: String? = null
 
     private var started = false
@@ -107,9 +111,20 @@ internal class HiCarSpeedMonitor(
 
     private fun startVehicle() {
         stopVehicle = runCatching {
-            BydClusterSpeedReader.observe(appContext) { kmh ->
-                vehicleKmh = kmh?.toDouble()
+            BydClusterSpeedReader.observe(appContext) { reading ->
+                vehicleKmh = reading.kmh?.toDouble()
                 vehicleAtMillis = SystemClock.elapsedRealtime()
+                vehicleBus = reading.bus
+                vehicleBlocked = reading.blocked
+                if (reading.blocked != null && !blockedLogged) {
+                    blockedLogged = true
+                    // Worth a line of its own: adb may be perfectly fine here, and the reader is
+                    // still refusing to run because a probe snapshot has no wheel-speed entry.
+                    onLog(
+                        "speed volume: the car bus is not read (${BydClusterSpeedReader.BLOCKED_BY_SNAPSHOT}); " +
+                            "location will be used",
+                    )
+                }
             }
         }.onFailure {
             vehicleError = it.javaClass.simpleName
@@ -146,7 +161,8 @@ internal class HiCarSpeedMonitor(
             speedKmh = speed,
             gainDb = gain,
             vehicleAvailable = vehicleKmh != null,
-            vehicleError = vehicleError,
+            vehicleBus = vehicleBus,
+            vehicleError = vehicleBlocked ?: vehicleError,
             locationAvailable = location != null,
             locationError = locationError,
         )

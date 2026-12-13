@@ -24,6 +24,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.shilapi.xcertplay.host.R
@@ -46,12 +48,14 @@ import com.shilapi.xcertplay.ui.UiSize
 import com.shilapi.xcertplay.ui.hiCarColors
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
 import com.shilapi.xcertplay.hicar.HiCarFrameRateMode
+import com.shilapi.xcertplay.hicar.HiCarSpeedProbe
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
 import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
 import com.shilapi.xcertplay.hicar.HiCarVideoQuality
 import com.shilapi.xcertplay.hicar.HiCarVideoSettings
 import com.shilapi.xcertplay.hicar.HiCarVideoSettingsStore
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
+import com.shilapi.xcertplay.hud.BydAdbAccess
 import com.shilapi.xcertplay.ui.UiSpace
 import com.shilapi.xcertplay.ui.frameRateDetail
 import com.shilapi.xcertplay.ui.frameRateTitle
@@ -589,6 +593,7 @@ internal fun SpeedDetailPane(
                     )
                 }
                 SpeedStatusCard(status = status, source = speed.source, inSession = inSession)
+                SpeedProbeCard()
             }
         }
         Text(
@@ -704,6 +709,106 @@ private fun SpeedStatusCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/**
+ * One-shot read of both speed sources, for a parked car with no session.
+ *
+ * The live card above only exists inside a session, which is exactly when nobody is checking
+ * whether adb, the bus or the GPS works. This button answers that without connecting a phone: it
+ * reads the wheel-speed channel once and waits one window for a location fix, applies no gain, and
+ * writes nothing.
+ */
+@Composable
+private fun SpeedProbeCard() {
+    val context = LocalContext.current
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<HiCarSpeedProbe.Result?>(null) }
+    var probe by remember { mutableStateOf<AutoCloseable?>(null) }
+    // Walking away mid-probe must not leave the location listener and the adb poll behind.
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { probe?.close() }
+            probe = null
+        }
+    }
+    HiCarCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(UiSpace.group),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.speed_probe_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(R.string.speed_probe_hint, HiCarSpeedProbe.WINDOW_MILLIS / 1_000),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(
+                enabled = !running,
+                onClick = {
+                    running = true
+                    result = null
+                    probe = HiCarSpeedProbe.run(context) { next ->
+                        running = false
+                        result = next
+                        probe = null
+                    }
+                },
+            ) {
+                Text(stringResource(if (running) R.string.speed_probe_running else R.string.speed_probe_button))
+            }
+        }
+        result?.let { SpeedProbeLines(it) }
+    }
+}
+
+/** The probe's two lines; separate from the card so the format strings are drawn in a test. */
+@Composable
+internal fun SpeedProbeLines(result: HiCarSpeedProbe.Result) {
+    // Copied out of the data class first: it lives in another module, so the compiler will not smart
+    // cast its properties inside the `when` conditions below.
+    val blocked = result.blocked
+    val kmh = result.vehicleKmh
+    val bus = result.bus
+    val vehicle = when {
+        blocked != null -> stringResource(R.string.speed_probe_blocked, blocked)
+        kmh != null -> stringResource(R.string.speed_probe_vehicle_kmh, kmh, busWord(bus))
+        bus != null -> stringResource(R.string.speed_probe_vehicle_none, busWord(bus))
+        else -> stringResource(R.string.speed_probe_vehicle_unknown)
+    }
+    Text(
+        vehicle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    val fixKmh = result.locationKmh
+    val location = when (result.location) {
+        HiCarSpeedProbe.Result.Location.STARTED -> if (fixKmh != null) {
+            stringResource(R.string.speed_probe_location_kmh, fixKmh)
+        } else {
+            stringResource(
+                R.string.speed_probe_location_no_fix,
+                (result.millis / 1_000).toInt(),
+            )
+        }
+        HiCarSpeedProbe.Result.Location.NO_PERMISSION ->
+            stringResource(R.string.speed_probe_location_no_permission)
+        HiCarSpeedProbe.Result.Location.NO_PROVIDER ->
+            stringResource(R.string.speed_probe_location_no_provider)
+        HiCarSpeedProbe.Result.Location.NOT_STARTED ->
+            stringResource(R.string.speed_probe_location_not_started)
+    }
+    Text(
+        stringResource(R.string.speed_probe_location, location),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Sharpness, frame rate and interface size, each a single row of choices. */
@@ -911,8 +1016,23 @@ private fun vehicleLine(
     !status.running -> stringResource(R.string.vehicle_disabled)
     status.vehicleError != null -> stringResource(R.string.vehicle_unavailable_reason, status.vehicleError ?: "")
     status.vehicleAvailable -> stringResource(R.string.vehicle_speed_read)
+    // "等待轮速" on its own cannot say whether to grant adb or to stop looking at the car bus; the
+    // handshake result can.
+    status.vehicleBus != null -> stringResource(R.string.vehicle_speed_waiting_bus, busWord(status.vehicleBus))
     else -> stringResource(R.string.vehicle_speed_waiting)
 }
+
+/** The adb handshake behind the car-bus read, in the three words a driver can act on. */
+@Composable
+private fun busWord(state: BydAdbAccess.State?): String = stringResource(
+    when (state) {
+        BydAdbAccess.State.READY -> R.string.speed_bus_ready
+        BydAdbAccess.State.NOT_APPROVED -> R.string.speed_bus_not_approved
+        BydAdbAccess.State.ADB_OFF -> R.string.speed_bus_off
+        BydAdbAccess.State.PAIRING_ONLY -> R.string.speed_bus_pairing_only
+        null -> R.string.speed_bus_unknown
+    },
+)
 
 /** The three choices of where the speed comes from, in the order the page offers them. */
 @Composable

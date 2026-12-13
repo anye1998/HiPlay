@@ -6,10 +6,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import com.shilapi.xcertplay.hicar.HiCarAudioSettings
+import com.shilapi.xcertplay.hicar.HiCarSpeedProbe
 import com.shilapi.xcertplay.hicar.HiCarSpeedStatus
 import com.shilapi.xcertplay.hicar.HiCarSpeedVolumeSettings
 import com.shilapi.xcertplay.hicar.HiCarVideoSettings
 import com.shilapi.xcertplay.hicar.HiCarWindowMode
+import com.shilapi.xcertplay.hud.BydAdbAccess
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +86,47 @@ class HiCarSettingsScreenTest {
                 }
                 ShadowLooper.idleMainLooper()
             }
+        }
+    }
+
+    /**
+     * Every answer the one-shot probe can give has to draw.
+     *
+     * The probe's result is rendered by [SpeedProbeLines], and its sentences are resources with
+     * `%1$d`, `%1$.0f` and two arguments in one string. A wrong specifier only fails when the line
+     * is drawn, which on the car is in front of the driver, so each branch is drawn here.
+     */
+    @Test
+    fun everyProbeAnswerDraws() {
+        val answers = listOf(
+            HiCarSpeedProbe.Result(
+                vehicleKmh = 62,
+                bus = BydAdbAccess.State.READY,
+                location = HiCarSpeedProbe.Result.Location.STARTED,
+                locationKmh = 61.4,
+                millis = 1_200,
+            ),
+            HiCarSpeedProbe.Result(
+                vehicleKmh = null,
+                bus = BydAdbAccess.State.NOT_APPROVED,
+                location = HiCarSpeedProbe.Result.Location.STARTED,
+                locationKmh = null,
+                millis = 6_000,
+            ),
+            HiCarSpeedProbe.Result(
+                bus = BydAdbAccess.State.ADB_OFF,
+                blocked = "the saved probe has no wheel-speed field",
+                location = HiCarSpeedProbe.Result.Location.NO_PERMISSION,
+            ),
+            HiCarSpeedProbe.Result(location = HiCarSpeedProbe.Result.Location.NO_PROVIDER),
+            HiCarSpeedProbe.Result(),
+        )
+        for (answer in answers) {
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+            activity.setContent {
+                MaterialTheme(colorScheme = darkColorScheme()) { SpeedProbeLines(answer) }
+            }
+            ShadowLooper.idleMainLooper()
         }
     }
 
