@@ -184,7 +184,16 @@ install.
 
 # 3. tag the commit the APK was built from, then attach the APK to a release
 git tag -a v<version> -m "<one line>"
-git push origin v<version>          # may be blocked by a proxy; the ref can be created by API
+# `git push` may fail behind a client that only lets api.github.com through
+# (`schannel: server closed abruptly`, `Empty reply from server`). Two ways out, both used for 1.1.3:
+#   a) push through the local proxy:  git -c http.proxy=http://127.0.0.1:7890 push origin v<version>
+#   b) when no proxy is available, create the tag object and the ref through the API:
+#        gh api -X POST repos/<owner>/<repo>/git/tags --input tag.json   # {tag,message,object,type}
+#        gh api -X POST repos/<owner>/<repo>/git/refs --input ref.json   # {ref,sha}
+#      The API timestamps the tagger, so the object differs from a local `git tag -a`; drop the local
+#      tag afterwards (`git tag -d v<version>`) and let a later `git fetch --tags` bring the remote
+#      one back, otherwise every fetch reports "would clobber existing tag".
+git push origin v<version>
 gh release create v<version> --verify-tag --title "HiCar 接收端 <version>" \
   --notes-file docs/RELEASE-NOTES-<version>.md build/hiplay-<version>.apk
 ```
