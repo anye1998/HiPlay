@@ -30,6 +30,17 @@ object BydClusterSpeedReader {
 
     internal const val BLOCKED_BY_SNAPSHOT = "the saved probe has no wheel-speed field"
 
+    /**
+     * Once a second, the same cadence as the gain curve that consumes the reading and of the "how
+     * fresh is a reading" check ([HiCarSpeedMonitor]'s 4 s window).
+     *
+     * It used to be every 250 ms. Each poll is an adb `OPEN shell:…` stream, and adbd forks a shell
+     * process per stream: four forks a second for the whole session to feed a value that is
+     * consumed once. A one-second poll is a quarter of the processes, and the reading is still at
+     * most one tick old when the curve is applied.
+     */
+    internal const val POLL_MILLIS = 1_000L
+
     internal fun observe(context: Context, changed: (Reading) -> Unit): () -> Unit {
         val app = context.applicationContext
         val shell = BydAdbShell("DiPlay-Cluster-Speed")
@@ -57,7 +68,7 @@ object BydClusterSpeedReader {
                     blocked = blocked,
                 ),
             )
-        }, 0, 250, TimeUnit.MILLISECONDS)
+        }, 0, POLL_MILLIS, TimeUnit.MILLISECONDS)
         return {
             poll.cancel(false)
             executor.execute { shell.close() }

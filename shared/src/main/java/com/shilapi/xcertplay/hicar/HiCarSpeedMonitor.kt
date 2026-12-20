@@ -195,7 +195,7 @@ internal class HiCarSpeedMonitor(
     private companion object {
         const val TICK_MILLIS = 1_000L
 
-        /** A wheel-speed read every 250 ms; three missed reads mean the channel is gone. */
+        /** A wheel-speed read every second; four missed reads mean the channel is gone. */
         const val VEHICLE_FRESH_MILLIS = 4_000L
 
         /** Location updates arrive about once a second; five missed fixes are a tunnel, not a stop. */

@@ -229,10 +229,62 @@ class HiCarHiSightMediaTest {
         assertEquals("media RTP kind", failure?.message)
     }
 
+    @Test
+    fun `a record read into a larger reused buffer is bounded by its length`() {
+        // The receive loop now reads every record into one growable buffer and passes the record's
+        // own length; whatever sits past it must be ignored, not appended to the access unit.
+        val accessUnit = byteArrayOf(0, 0, 0, 1, 0x65, 9, 8, 7)
+        val record = rtp(pes(accessUnit), sequence = 1, timestamp = 1, marker = true)
+        val buffer = ByteArray(record.size + 32) { 0x5A }
+        record.copyInto(buffer)
+        val decoder = HiCarHiSightMedia(key)
+        var received: ByteArray? = null
+        decoder.packet(buffer, record.size) { _, _, data -> received = data.copyOf() }
+        assertArrayEquals(accessUnit, received)
+    }
+
+    @Test
+    fun `a callback that refuses the frame still gets no plaintext left behind`() {
+        // Ownership of the decrypted array moves to the callback. If the callback throws without
+        // taking it (a stale session, a decoder that refused), the media class clears it.
+        val decoder = HiCarHiSightMedia(key)
+        var handed: ByteArray? = null
+        val failure = runCatching {
+            decoder.packet(rtp(pes(byteArrayOf(7, 7, 7, 7)), sequence = 1, timestamp = 1, marker = true)) { _, _, data ->
+                handed = data
+                throw java.io.IOException("refused")
+            }
+        }.exceptionOrNull()
+        assertEquals("refused", failure?.message)
+        assertNotNull(handed)
+        assertTrue("the refused plaintext is cleared", handed!!.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun `a large access unit grows the reused buffer across many packets`() {
+        // 100 000 bytes crosses the initial 32 KiB buffer and doubles twice; an off-by-one in the
+        // growth or in the append offset would cut the tail of the frame.
+        val accessUnit = ByteArray(100_000) { (it % 251).toByte() }
+        val stream = pes(accessUnit, declaredLength = 0)
+        val decoder = HiCarHiSightMedia(key)
+        var received: ByteArray? = null
+        var sequence = 1
+        var offset = 0
+        while (offset < stream.size) {
+            val end = minOf(offset + 1_200, stream.size)
+            val record = rtp(stream.copyOfRange(offset, end), sequence, timestamp = 5, marker = end == stream.size)
+            decoder.packet(record) { _, _, data -> received = data.copyOf() }
+            sequence++
+            offset = end
+        }
+        assertArrayEquals(accessUnit, received)
+        assertEquals(0L, decoder.discontinuities)
+    }
+
     /** A PES stream: fourteen plaintext header bytes, then the encrypted access unit. */
-    private fun pes(accessUnit: ByteArray): ByteArray {
+    private fun pes(accessUnit: ByteArray, declaredLength: Int? = null): ByteArray {
         val encrypted = HiCarRecordCipher(key, 2 * 1024 * 1024).encrypt(accessUnit)
-        val size = 8 + encrypted.size
+        val size = declaredLength ?: (8 + encrypted.size)
         val out = ByteArray(14 + encrypted.size)
         out[2] = 1
         out[4] = ((size ushr 8) and 0xFF).toByte()
@@ -317,6 +369,20 @@ class HiCarAudioAndInputTest {
         val size = ((record[1].toInt() and 0xFF) shl 8) or (record[2].toInt() and 0xFF)
         assertEquals(record.size - 3, size)
         assertArrayEquals(rtp, HiCarAudioMedia.decrypt(record, HiCarRecordCipher(key, 65_536)))
+    }
+
+    @Test
+    fun `the udp record decrypts out of a datagram buffer by offset and length`() {
+        // The receive loop keeps one 64 KiB buffer and one DatagramPacket; the datagram's length
+        // bounds the record. Bytes past it (the previous packet's leftovers here) must not be read.
+        val rtp = rtp(adts(byteArrayOf(4, 5), 3, 2), sequence = 1, timestamp = 0, ssrc = 1)
+        val cipher = HiCarRecordCipher(key, 65_536)
+        val record = HiCarAudioMedia.record(rtp, cipher)
+        val buffer = ByteArray(65_536) { 0x5A }
+        record.copyInto(buffer, 9)
+        val before = buffer.copyOf()
+        assertArrayEquals(rtp, HiCarAudioMedia.decrypt(buffer, cipher, 9, record.size))
+        assertArrayEquals("the receive buffer is not modified", before, buffer)
     }
 
     @Test

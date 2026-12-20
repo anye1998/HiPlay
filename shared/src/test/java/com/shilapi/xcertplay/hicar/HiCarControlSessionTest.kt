@@ -160,6 +160,47 @@ class HiCarControlSessionTest {
         assertArrayEquals("abc".toByteArray(), HiCarRecordCipher(longKey).decrypt(cipher.encrypt("abc".toByteArray())))
     }
 
+    @Test
+    fun theCipherDecryptsASliceOfALargerBufferWithoutTouchingIt() {
+        val cipher = HiCarRecordCipher(key, 65_536)
+        val plain = "a record inside a socket buffer".toByteArray()
+        val record = cipher.encrypt(plain)
+        val buffer = ByteArray(record.size + 16) { 0x5A }
+        record.copyInto(buffer, 5)
+        val before = buffer.copyOf()
+
+        assertArrayEquals(plain, cipher.decrypt(buffer, 5, record.size))
+        assertArrayEquals("decrypting by offset leaves the receive buffer alone", before, buffer)
+    }
+
+    @Test
+    fun theCipherReusesOneInstanceAcrossBothDirectionsAndManyRecords() {
+        // One Cipher is kept per record cipher and re-initialised per record; the media path calls
+        // it hundreds of times a second. Alternating directions and sizes pins the re-init down.
+        val car = HiCarRecordCipher(key)
+        val phone = HiCarRecordCipher(key)
+        repeat(200) { index ->
+            val plain = ByteArray(16 + index % 97) { (it * 7 + index).toByte() }
+            assertArrayEquals(plain, car.decrypt(phone.encrypt(plain)))
+            assertArrayEquals(plain, phone.decrypt(car.encrypt(plain)))
+        }
+    }
+
+    @Test
+    fun aClearedCipherRefusesToDecryptAndAnOutOfRangeSliceIsRejected() {
+        val cipher = HiCarRecordCipher(key)
+        val record = cipher.encrypt("x".toByteArray())
+        try {
+            cipher.decrypt(record, 0, record.size + 1)
+            fail("a slice past the end of the buffer is not a record")
+        } catch (expected: IllegalArgumentException) {
+            assertNotNull(expected.message)
+        }
+        cipher.clear()
+        val failure = runCatching { cipher.decrypt(record) }.exceptionOrNull()
+        assertEquals("cipher closed", failure?.message)
+    }
+
     private fun record(marker: Int, payload: ByteArray): ByteArray = join(
         byteArrayOf(marker.toByte(), ((payload.size ushr 8) and 0xFF).toByte(), (payload.size and 0xFF).toByte()),
         payload,

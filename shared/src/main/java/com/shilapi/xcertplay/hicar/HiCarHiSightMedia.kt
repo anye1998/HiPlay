@@ -1,9 +1,5 @@
 package com.shilapi.xcertplay.hicar
 
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.util.Arrays
-
 /**
  * Turns the video socket's RTP packets back into H.264 access units.
  *
@@ -20,7 +16,17 @@ import java.util.Arrays
  */
 internal class HiCarHiSightMedia(sessionKey: ByteArray) : AutoCloseable {
     private val cipher = HiCarRecordCipher(sessionKey, LIMIT)
-    private val parts = ByteArrayOutputStream()
+
+    /**
+     * The partial access unit, in one growable buffer reused across frames.
+     *
+     * It used to be a `ByteArrayOutputStream` whose `toByteArray()` copied the whole unit out every
+     * frame, which the cipher then copied twice more and the sink copied once again for the queue.
+     * Accumulating with offsets and decrypting straight out of this buffer leaves exactly one copy
+     * per access unit: the decrypted plaintext the decoder is handed.
+     */
+    private var parts = ByteArray(0)
+    private var partBytes = 0
     private var sequence = -1
     private var timestamp = -1L
 
@@ -29,11 +35,17 @@ internal class HiCarHiSightMedia(sessionKey: ByteArray) : AutoCloseable {
         private set
 
     /**
-     * [onFrame] receives `(payloadType, rtpTimestamp, accessUnit)`; the array belongs to the caller
-     * only for the duration of the call.
+     * [onFrame] receives `(payloadType, rtpTimestamp, accessUnit)`.
+     *
+     * The array is the decrypted access unit itself, not a copy: the callback takes ownership of it
+     * and must clear it (the video sink wipes it once the decoder has taken it, or drops it). If
+     * the callback throws, this class still owns the array, clears it and rethrows.
+     *
+     * [length] bounds the bytes of [packet] that belong to this record, so the receive loop can
+     * reuse one read buffer for records of any size.
      */
-    fun packet(packet: ByteArray, onFrame: (Int, Long, ByteArray) -> Unit) {
-        if (packet.size < RTP_HEADER_BYTES || (packet[0].toInt() and 0xFF) ushr 6 != 2) {
+    fun packet(packet: ByteArray, length: Int = packet.size, onFrame: (Int, Long, ByteArray) -> Unit) {
+        if (length < RTP_HEADER_BYTES || length > packet.size || (packet[0].toInt() and 0xFF) ushr 6 != 2) {
             throw HiCarWireException("media RTP header")
         }
         if (packet[0].toInt() and 0x20 != 0) throw HiCarWireException("media RTP header")
@@ -43,7 +55,9 @@ internal class HiCarHiSightMedia(sessionKey: ByteArray) : AutoCloseable {
         var stamp = 0L
         for (index in 4..7) stamp = (stamp shl 8) or (packet[index].toLong() and 0xFF)
         if ((sequence >= 0 && seq != (sequence + 1) and 0xFFFF) || (timestamp >= 0 && timestamp != stamp)) {
-            parts.reset()
+            // The partial unit is thrown away, and its bytes do not outlive the decision.
+            parts.fill(0, 0, partBytes)
+            partBytes = 0
             discontinuities++
         }
         sequence = seq
@@ -51,47 +65,64 @@ internal class HiCarHiSightMedia(sessionKey: ByteArray) : AutoCloseable {
         var offset = RTP_HEADER_BYTES + (packet[0].toInt() and 0x0F) * 4
         if (packet[0].toInt() and 0x10 != 0) {
             if (kind == 96) {
-                if (offset + 4 > packet.size) throw HiCarWireException("media extension")
+                if (offset + 4 > length) throw HiCarWireException("media extension")
                 offset += 4 + ((packet[offset + 2].toInt() and 0xFF) shl 8) + (packet[offset + 3].toInt() and 0xFF)
             } else {
                 offset++
             }
         }
-        if (offset >= packet.size || parts.size() + packet.size - offset > LIMIT) {
+        if (offset >= length || partBytes + length - offset > LIMIT) {
             throw HiCarWireException("media payload limit")
         }
-        parts.write(packet, offset, packet.size - offset)
+        append(packet, offset, length - offset)
         if (packet[1].toInt() and 0x80 == 0) return
-        val pes = parts.toByteArray()
-        parts.reset()
         try {
-            if (pes.size < PES_HEADER_BYTES || pes[0].toInt() != 0 || pes[1].toInt() != 0 || pes[2].toInt() != 1) {
+            if (partBytes < PES_HEADER_BYTES || parts[0].toInt() != 0 || parts[1].toInt() != 0 || parts[2].toInt() != 1) {
                 throw HiCarWireException("media PES header")
             }
-            if (pes[6].toInt() and 0xFF != 0x84) throw HiCarWireException("media PES header")
-            val size = ((pes[4].toInt() and 0xFF) shl 8) or (pes[5].toInt() and 0xFF)
-            if (size != 0 && size + 6 != pes.size) throw HiCarWireException("media PES length")
+            if (parts[6].toInt() and 0xFF != 0x84) throw HiCarWireException("media PES header")
+            val size = ((parts[4].toInt() and 0xFF) shl 8) or (parts[5].toInt() and 0xFF)
+            if (size != 0 && size + 6 != partBytes) throw HiCarWireException("media PES length")
             var start = PES_HEADER_BYTES
-            if (pes[7].toInt() and 1 != 0 && pes[8].toInt() != 0) start += (pes[8].toInt() and 0xFF) + 1
-            if (start + 16 >= pes.size) throw HiCarWireException("media encrypted payload")
-            val data = cipher.decrypt(Arrays.copyOfRange(pes, start, pes.size))
+            if (parts[7].toInt() and 1 != 0 && parts[8].toInt() != 0) start += (parts[8].toInt() and 0xFF) + 1
+            if (start + 16 >= partBytes) throw HiCarWireException("media encrypted payload")
+            val data = cipher.decrypt(parts, start, partBytes - start)
             try {
                 onFrame(kind, stamp, data)
-            } finally {
+            } catch (failure: Throwable) {
+                // Not taken: the plaintext is still ours to clear.
                 data.fill(0)
+                throw failure
             }
         } finally {
-            pes.fill(0)
+            // Cleared rather than only logically emptied: the buffer outlives the frame, and the
+            // throwaway copy that used to be wiped here no longer exists.
+            parts.fill(0, 0, partBytes)
+            partBytes = 0
         }
+    }
+
+    private fun append(data: ByteArray, offset: Int, count: Int) {
+        val needed = partBytes + count
+        if (parts.size < needed) {
+            var grown = maxOf(needed, parts.size * 2, INITIAL_PARTS)
+            if (grown > LIMIT) grown = LIMIT
+            parts = parts.copyOf(grown)
+        }
+        data.copyInto(parts, partBytes, offset, offset + count)
+        partBytes = needed
     }
 
     override fun close() {
         cipher.clear()
-        parts.reset()
+        parts.fill(0)
+        parts = ByteArray(0)
+        partBytes = 0
     }
 
     private companion object {
         const val LIMIT = 2 * 1024 * 1024
+        const val INITIAL_PARTS = 32 * 1024
         const val RTP_HEADER_BYTES = 12
         const val PES_HEADER_BYTES = 14
     }

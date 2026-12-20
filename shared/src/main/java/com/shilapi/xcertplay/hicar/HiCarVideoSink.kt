@@ -190,11 +190,23 @@ class HiCarVideoSink(
         if (!value) rendered = 0
     }
 
-    /** Feeds one access unit; called on the media thread. */
+    /**
+     * Feeds one access unit; called on the media thread.
+     *
+     * Takes ownership of [data]: queued, dropped, wrong kind or refused, this sink clears the array
+     * before returning, and the caller must not touch it again. The queue used to keep a second copy
+     * of every frame, which at 60 fps was a full access unit of memcpy plus a fresh array per frame.
+     */
     fun offer(kind: Int, timestamp: Long, data: ByteArray) {
-        if (kind != 96) return
-        if (!ready || data.isEmpty() || data.size > MAX_ACCESS_UNIT) throw IOException("video sink unavailable")
-        val frame = Frame(data.copyOf(), timestamp * 1_000_000L / 90_000L)
+        if (kind != 96) {
+            data.fill(0)
+            return
+        }
+        if (!ready || data.isEmpty() || data.size > MAX_ACCESS_UNIT) {
+            data.fill(0)
+            throw IOException("video sink unavailable")
+        }
+        val frame = Frame(data, timestamp * 1_000_000L / 90_000L)
         if (!frames.offer(frame)) {
             frame.data.fill(0)
             dropped++

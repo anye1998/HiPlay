@@ -440,12 +440,25 @@ internal class HiCarAudioMedia(
         /** ADTS sample-rate table, indexed by the four bits in the header. */
         val RATES = intArrayOf(96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
 
-        /** Strips the UDP record: `0xAB | length(2) | ciphertext`. */
-        fun decrypt(record: ByteArray, cipher: HiCarRecordCipher): ByteArray {
-            if (record.size < 20 || record[0].toInt() and 0xFF != 0xAB) throw HiCarWireException("audio UDP record")
-            val size = ((record[1].toInt() and 0xFF) shl 8) or (record[2].toInt() and 0xFF)
-            if (size != record.size - 3) throw HiCarWireException("audio UDP record")
-            return cipher.decrypt(Arrays.copyOfRange(record, 3, record.size))
+        /**
+         * Strips the UDP record: `0xAB | length(2) | ciphertext`.
+         *
+         * Reads [length] bytes at [offset] of [record] so the receive loop can decrypt straight out
+         * of its datagram buffer instead of copying every packet into a fresh array first.
+         */
+        fun decrypt(
+            record: ByteArray,
+            cipher: HiCarRecordCipher,
+            offset: Int = 0,
+            length: Int = record.size - offset,
+        ): ByteArray {
+            if (length < 20 || offset < 0 || offset + length > record.size) {
+                throw HiCarWireException("audio UDP record")
+            }
+            if (record[offset].toInt() and 0xFF != 0xAB) throw HiCarWireException("audio UDP record")
+            val size = ((record[offset + 1].toInt() and 0xFF) shl 8) or (record[offset + 2].toInt() and 0xFF)
+            if (size != length - 3) throw HiCarWireException("audio UDP record")
+            return cipher.decrypt(record, offset + 3, length - 3)
         }
 
         /** Packs one encrypted UDP datagram out of an RTP packet. */

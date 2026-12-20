@@ -167,21 +167,26 @@ internal class HiCarHiSightClient(
                 lastMediaRead = System.nanoTime()
                 mediaIdle = false
                 onLog("HiSight: waiting for encrypted H.264 data")
+                val header = ByteArray(4)
+                // One read buffer for every record of the session, grown on demand. A fresh array per
+                // RTP record was ~1400 bytes a few hundred times a second, and the old code cleared
+                // that throwaway copy right after the packet had been consumed.
+                var record = ByteArray(0)
                 while (!closed && active() && video.ready) {
-                    val header = ByteArray(4)
-                    readFully(inbound, header)
+                    readFully(inbound, header, 0, header.size)
                     var length = 0L
                     for (byte in header) length = (length shl 8) or (byte.toLong() and 0xFF)
                     if (length < 1 || length > MAX_RECORD_BYTES) throw HiCarWireException("media record size")
-                    val packet = ByteArray(length.toInt())
-                    readFully(inbound, packet)
+                    val size = length.toInt()
+                    if (record.size < size) record = ByteArray(size)
+                    readFully(inbound, record, 0, size)
                     try {
-                        decoder.packet(packet) { kind, timestamp, data ->
+                        decoder.packet(record, size) { kind, timestamp, data ->
                             if (closed || !active()) throw HiCarWireException("stale video session")
                             video.offer(kind, timestamp, data)
                         }
                     } finally {
-                        packet.fill(0)
+                        record.fill(0, 0, size)
                     }
                 }
             }
@@ -203,12 +208,13 @@ internal class HiCarHiSightClient(
      * still healthy, so partial bytes are preserved and the wait continues until the control
      * channel says otherwise.
      */
-    private fun readFully(input: InputStream, target: ByteArray) {
-        var offset = 0
-        while (offset < target.size) {
+    private fun readFully(input: InputStream, target: ByteArray, offset: Int, length: Int) {
+        var done = offset
+        val end = offset + length
+        while (done < end) {
             if (closed || !active() || !video.ready) throw HiCarWireException("stale video session")
             val count = try {
-                input.read(target, offset, target.size - offset)
+                input.read(target, done, end - done)
             } catch (timeout: SocketTimeoutException) {
                 if (!mediaIdle && System.nanoTime() - lastMediaRead >= MEDIA_IDLE_NANOS) {
                     mediaIdle = true
@@ -218,7 +224,7 @@ internal class HiCarHiSightClient(
             }
             if (count < 0) throw EOFException("media closed")
             if (count == 0) continue
-            offset += count
+            done += count
             lastMediaRead = System.nanoTime()
             if (mediaIdle) {
                 mediaIdle = false

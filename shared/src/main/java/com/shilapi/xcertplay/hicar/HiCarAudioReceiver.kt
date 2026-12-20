@@ -6,7 +6,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
-import java.util.Arrays
 import java.util.Locale
 
 /**
@@ -124,9 +123,14 @@ internal class HiCarAudioReceiver(
 
     private fun receive() {
         val buffer = ByteArray(MAX_DATAGRAM)
+        // One packet and one buffer for the lifetime of the thread: `receive` overwrites the
+        // address, port and length every time, and decrypting by offset means a datagram no longer
+        // needs a fresh array of its own. Before this each of the ~50 packets a second allocated a
+        // DatagramPacket and a truncated copy of the buffer.
+        val datagram = DatagramPacket(buffer, buffer.size)
         try {
             while (!closed && active()) {
-                val datagram = DatagramPacket(buffer, buffer.size)
+                datagram.length = buffer.size
                 try {
                     socket.receive(datagram)
                 } catch (timeout: SocketTimeoutException) {
@@ -141,7 +145,7 @@ internal class HiCarAudioReceiver(
                 received++
                 var plain: ByteArray? = null
                 try {
-                    plain = HiCarAudioMedia.decrypt(Arrays.copyOf(buffer, datagram.length), cipher)
+                    plain = HiCarAudioMedia.decrypt(buffer, cipher, 0, datagram.length)
                     synchronized(stateLock) {
                         if (!streaming || epoch != acceptedEpoch) return@synchronized
                         for (frame in media.receive(plain)) sink.offer(frame)

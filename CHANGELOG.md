@@ -1,3 +1,30 @@
+# Unreleased — the media path stops copying every frame several times
+
+Details and the numbers: `docs/PERFORMANCE.md`.
+
+- **One `Cipher` per record cipher, not one per record.** `HiCarRecordCipher` called
+  `Cipher.getInstance("AES/CTR/NoPadding")` on every encrypt/decrypt and copied the input twice
+  (`copyOfRange` past the IV + `copyOf` the IV). The video path calls it once per RTP record, several
+  hundred times a second. It now re-initialises one shared instance (every method was already
+  `synchronized`) and reads the record by offset (`IvParameterSpec(source, offset, 16)` +
+  `doFinal(input, offset, length)`); new `decrypt(record, offset, length)` lets a caller decrypt out
+  of its receive buffer. Measured on a desktop JVM: 7 954 → 1 528 bytes per 1 400-byte record.
+- **The video path copies an access unit once, not five times.** `HiCarHiSightMedia` accumulates PES
+  in its own growable buffer instead of `ByteArrayOutputStream.toByteArray()` per frame and
+  decrypts from it by offset; `length` bounds each RTP record read into one reused buffer in
+  `HiCarHiSightClient.receiveMedia`; and `HiCarVideoSink.offer` takes ownership of the decrypted
+  array instead of `copyOf`-ing it into the queue. Every path that drops or consumes a frame still
+  clears it, including a callback that throws. Before: ~100 KB of allocation per 20 000-byte frame;
+  after: 20 151 bytes (the plaintext itself).
+- **Audio UDP reuses its receive objects.** One `DatagramPacket` and a decrypt-by-offset call per
+  datagram replace a fresh `DatagramPacket` and `Arrays.copyOf(buffer, length)` per packet.
+- **`BydClusterSpeedReader` polls adb once a second, not four times.** The gain curve is evaluated
+  at 1 Hz and freshness allows 4 s, so three of four polls were never read - and each poll is an adb
+  shell stream, which makes adbd fork a shell process. The 6-second probe still gets ~6 samples.
+
+What was deliberately left alone (BLE advertising mode, socket timeouts, control-channel framing,
+microphone packetizer) and why is in `docs/PERFORMANCE.md`, "刻意没有改的". Not yet run in a car.
+
 # 1.1.3 — the speed card stops lying, and a probe that works parked
 
 `.github/workflows/android-release.yml` used to publish a GitHub release on every `v*` tag, attaching
