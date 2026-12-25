@@ -6,7 +6,7 @@ HiPlay 是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安卓车�
 
 包名 `com.anye1998.hiplay` · Android 7.0+（API 24，画面投影需要 8.0 / API 26）· GPL-3.0
 
-![车速音量页：增益曲线、跟随的通道、当前来源与「试读一次」](docs/screenshots/hicar-settings-speed.png)
+![车速音量页：增益曲线、跟随的通道、当前来源与「试读一次」](docs/screenshots/hicar-settings-speed-1.1.4.png)
 
 ## 现状
 
