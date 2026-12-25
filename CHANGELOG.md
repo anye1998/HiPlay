@@ -1,4 +1,4 @@
-# Unreleased — the media path stops copying every frame several times
+# 1.1.4 — the media path stops copying every frame several times
 
 Details and the numbers: `docs/PERFORMANCE.md`.
 
@@ -22,8 +22,20 @@ Details and the numbers: `docs/PERFORMANCE.md`.
   at 1 Hz and freshness allows 4 s, so three of four polls were never read - and each poll is an adb
   shell stream, which makes adbd fork a shell process. The 6-second probe still gets ~6 samples.
 
+- **The sound overview still drew `0 km/h，来源 无` out of a session.** 1.1.3 gave the speed card
+  two idle sentences, but the summary line under the card on the sound pane was left unchanged and
+  still printed a zero outside a session. It now uses the same two sentences as the card;
+  `HiCarSettingsScreenTest.theSoundOverviewDrawsBothSilencesAndTheLiveLine` draws every running /
+  in-session combination.
+- **README and linked docs refreshed** against 1.1.3: the screenshot now shows the speed page
+  (curve, source card, probe), "当前版本 1.1.1" and "还未上车" claims from the 1.0 era are replaced
+  with the 1.1.0 car-verified reverse dial and the 1.1.1–1.1.4 test-only list, and the install,
+  privacy and third-party notices describe HiPlay rather than the CarPlay-era app.
+
 What was deliberately left alone (BLE advertising mode, socket timeouts, control-channel framing,
 microphone packetizer) and why is in `docs/PERFORMANCE.md`, "刻意没有改的". Not yet run in a car.
+465 unit tests (shared 420, common 45). Version 1.1.4 / 79 — built locally for car testing, not
+published as a GitHub release yet.
 
 # 1.1.3 — the speed card stops lying, and a probe that works parked
 

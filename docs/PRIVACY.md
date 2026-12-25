@@ -1,17 +1,34 @@
-# Privacy and diagnostics
+# 隐私与诊断
 
-DiPlay's product flow uses local authentication and a direct USB/Wi-Fi connection to the iPhone. No account, remote authentication service or automatic diagnostic upload is used. The iPhone's CarPlay apps have their own internet and privacy behavior.
+HiPlay 是一个本地运行的 HiCar 车机接收端：没有账号、没有远程认证服务、没有遥测，也不会上传
+连接内容、日志或诊断报告。应用申请 `INTERNET` 权限只是为了在车机与手机之间建立本地 TCP/UDP
+连接和 `VpnService` 隧道，不会访问互联网上的服务器。
 
-The head unit stores app preferences, paired-device selections, pairing data and bounded diagnostic logs in app storage. Authentication and pairing material are kept out of Android backup. Uninstalling removes app-private data; exported reports in Downloads remain until you delete them.
+## 保存了什么
 
-Diagnostic export is initiated by you. Reports include app/device versions, display settings and negotiation, connection transitions, Wi-Fi band/channel and state, and decoder recovery events. With the optional wheel key service on, they also list the last hardware keys it was given, as key and scan codes with what DiPlay did with each; a key that writes text is counted and never listed, and no input device name is recorded. The exporter filters protocol payloads, credential-bearing lines and common identifiers. Redaction cannot promise to recognize every vendor-specific string: review reports before posting them publicly. A GitHub issue is public.
+- **应用偏好**：显示模式、声音、随速音量、按键转发、连接方式等设置，存在应用私有存储。
+- **HiChain 配对记录**：`files/hicar-huks`，由 Android Keystore / 应用 UID 派生密钥加密。它
+  和签名身份绑定——卸载或换签名重新安装后旧配对不再可用。
+- **诊断日志**：最近一次会话的有界日志，存在应用私有存储，设置页可清空，`android:allowBackup="false"`
+  保证不进系统备份。
+- **你主动导出的报告**：由你在设置中点导出才写到 `Download/HiPlay`（Android 10+；Android 9 及以下
+  会申请存储权限）或经系统分享面板发给你选的应用。报告包含设备/版本、显示协商、连接状态转换、
+  Wi-Fi 频段/信道、解码器事件等；**故意保留连接码**以便排查认证被拒。导出前请自行检查再公开。
 
-On Android 9 and earlier, **Save diagnostic report** asks for storage access and saves to `Download/DiPlay`; if you decline, the fallbacks below apply. When the document picker or Downloads storage is unavailable, reports save under `Android/data/<package>/files/diagnostic-reports/` on primary external storage without requesting storage permission. The confirmation shows the actual TXT file path. The release package is `com.shihab.diplay`; debug builds use `com.shihab.diplay.hudtest`. File managers on newer Android versions may restrict access to `Android/data`; use **View** or **Share** in DiPlay instead. If external storage is also unavailable, reports save in private app storage. Each fallback location retains its newest eight exports, and uninstalling removes them. Sharing grants read access to the selected report only; nothing is sent automatically. On Android 9 and older, other apps with storage permission may be able to read the external reports.
+卸载应用会删除应用私有数据（偏好、配对、私有日志）；你已经导出的报告会留在下载目录里，直到你
+自己删除。
 
-Microphone access supports Siri and calls. Bluetooth/Nearby devices and Wi-Fi/Location permissions support discovery and transport. The optional local VPN permission supports the USB link; it does not provide a remote internet VPN.
+## 权限用途
 
-The verified DiLink 5.1 cluster profile optionally uses Android Usage Access to follow theme and mini-map-card visibility. This permission exposes app-activity history. DiPlay filters the results to four stock BYD cluster activities, processes them locally, and logs only inferred cluster theme/visibility changes. Unrelated activity events are not retained or uploaded. Automatic mode is opt-in; disabling it stops these queries. Usage Access can also be revoked as described in [BYD navigation](BYD_NAVIGATION.md#dilink-51-theme-profile).
+| 权限 | 用途 |
+| --- | --- |
+| 蓝牙（附近设备/连接/广播） | BLE 广播 `0xFDEE`、连接手机与 RFCOMM |
+| 位置（精确定位） | Android 10–12L 上开 Wi-Fi Direct / 热点与 BLE 扫描所需；开启定位车速来源时读取速度 |
+| 麦克风 | 只在你打开麦克风上行时采集并发送给手机 |
+| 通知 | 插线拉起界面失败时的提醒；Android 13+ 需要运行时授权 |
+| 本地 VPN | 有线 NCM 链路建立在本机 `VpnService` TUN 上，不转发到互联网 |
+| USB Host / USB 设备授权 | 读取车机 USB 侧的 NCM 接口并发送车机信息 |
+| 无障碍（可选） | 仅在你启用后，替你在系统 USB 授权弹窗上点「允许」 |
+| 已授权的 adb（可选） | 读取车辆总线轮速、读取本机蓝牙地址；由你在设置里点「获取 ADB 授权」触发 |
 
-DiPlay checks GitHub's public release list for updates once a day and shortly after it opens. The request carries DiPlay's version in its user agent and no other data, and GitHub sees the head unit's IP address. Nothing is downloaded or installed without your tap, and **About** turns the background check off. A downloaded update is verified against its published checksum; on Android 10 and later it is also copied to `Download/DiPlay`.
-
-The static website has no analytics script or account. GitHub Pages, GitHub and Telegram apply their own policies when you use those services.
+没有广告 SDK，没有第三方统计，也没有后台联网。报告只在你看过并主动分享时才离开应用。

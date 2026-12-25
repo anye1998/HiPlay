@@ -300,6 +300,7 @@ private fun Pane(
             SettingsSection.AUDIO -> AudioPane(
                 speed = speed,
                 status = speedStatus,
+                inSession = inSession,
                 onSpeed = onSpeed,
                 audio = audio,
                 onAudio = onAudio,
@@ -435,6 +436,7 @@ private fun DisplayPane(
 private fun AudioPane(
     speed: HiCarSpeedVolumeSettings,
     status: HiCarSpeedStatus,
+    inSession: Boolean,
     onSpeed: (HiCarSpeedVolumeSettings) -> Unit,
     audio: HiCarAudioSettings,
     onAudio: (HiCarAudioSettings) -> Unit,
@@ -472,14 +474,27 @@ private fun AudioPane(
             detail = speedLanes(speed),
         ) {}
     }
-    MonoLine(
-        stringResource(
-            R.string.speed_now,
-            status.speedKmh,
-            speedSourceShort(status.source),
-            status.gainDb,
-        ),
-    )
+    if (status.running) {
+        MonoLine(
+            stringResource(
+                R.string.speed_now,
+                status.speedKmh,
+                speedSourceShort(status.source),
+                status.gainDb,
+            ),
+        )
+    } else {
+        // The detail page was given this sentence in 1.1.3; this summary kept drawing
+        // `0 km/h，来源 无` out of a session, which is the very reading that looked like a fault.
+        Text(
+            stringResource(
+                if (inSession) R.string.speed_status_idle_in_session
+                else R.string.speed_status_idle_no_session,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     // The one volume this app owns. It sits above the channels because it is the answer to the
     // complaint that brought the driver to this page — the unit's knob at its lowest notch is still
     // too loud — while a channel number is a question only a curious driver asks.

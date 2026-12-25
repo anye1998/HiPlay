@@ -1,9 +1,22 @@
-# Credentials and release packaging
+# Security and release signing
 
-Public release distribution has resumed at the maintainer's request. The APK intentionally bundles the experimental accessory certificate and matching key described in docs/THIRD_PARTY_NOTICES.md. Anyone with the APK can extract them. Local compilation, Git history removal and obfuscation do not make a bundled shared key confidential or revoke previous copies.
+- **Reporting:** use GitHub private vulnerability reporting for sensitive findings. Review
+  diagnostic reports before posting them publicly; never include pairing records or signing keys.
+- **No bundled third-party keys.** The HiChain engine is built from Apache-2.0 OpenHarmony
+  `deviceauth_lite` / `huks_lite` sources at build time (see `scripts/fetch-hichain-sources.py`);
+  the repository and APK carry no accessory certificate, Apple key or vendor credential.
+- **Signing identity is part of the product.** `files/hicar-huks` is encrypted against the app UID
+  Android derives from the APK signature. Re-signing with a different key makes existing HiChain
+  pairings unreadable. Release builds stay unsigned locally unless `ANDROID_KEYSTORE_PATH` and the
+  three companion variables are supplied deliberately; see `docs/BUILD.md`.
+- **No HTTP.** Every channel is a raw local TCP/UDP socket or the local `VpnService` tunnel;
+  `network_security_config.xml` refuses cleartext except loopback. `usesCleartextTraffic` is not set.
+- **CI secrets** are encrypted on GitHub and not exposed to fork pull requests, but anyone who can
+  push a workflow change to `main` can read them — pushing to `main` is therefore equivalent to
+  signing access. This trade-off is documented in `docs/BUILD.md`.
+- **Exported entry points:** `HiCarHostActivity` is not exported; the launcher and settings aliases
+  are in-package, the USB attach alias remains open because the system USB broadcast cannot hold a
+  signature permission, and the `…action.HICAR_HOST` entry is guarded by a signature permission.
 
-The public Git tree and corresponding source archive exclude accessory keys and Android release-signing secrets. CI checks reject credential containers and private-key blocks in tracked files. Synthetic test identities are generated at runtime. Source builds have no automatic private-asset import; release packaging requires an explicit local directory and permits only the two expected runtime files.
-
-The Android APK-signing key is separate, stays local and is never bundled in the APK. Current acceptance of the experimental accessory identity does not establish Apple certification or guarantee future compatibility.
-
-Review diagnostic reports before posting. Never include credentials or pairing records in public issues. Use GitHub private vulnerability reporting for sensitive findings.
+Review exported diagnostic reports before sharing: they intentionally include the connection code
+and connection metadata needed to diagnose a refusal.

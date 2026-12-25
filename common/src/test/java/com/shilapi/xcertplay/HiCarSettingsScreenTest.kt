@@ -54,6 +54,33 @@ class HiCarSettingsScreenTest {
     }
 
     /**
+     * The sound overview draws the same two silences as the detail page.
+     *
+     * The summary line under the card kept printing `0 km/h，来源 无` out of a session after the
+     * detail card had stopped, which is the reading this whole change was about. Draw every
+     * combination of running / in-session so both sentences are formatted at least once.
+     */
+    @Test
+    fun theSoundOverviewDrawsBothSilencesAndTheLiveLine() {
+        for (running in listOf(true, false)) {
+            for (inSession in listOf(true, false)) {
+                val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+                activity.setContent {
+                    MaterialTheme(colorScheme = darkColorScheme()) {
+                        Sheet(
+                            curveEnabled = running,
+                            section = SettingsSection.AUDIO,
+                            running = running,
+                            inSession = inSession,
+                        )
+                    }
+                }
+                ShadowLooper.idleMainLooper()
+            }
+        }
+    }
+
+    /**
      * The detail page draws in both states, and with the curve off it is not reduced to a summary.
      *
      * That reduction was the bug this test exists for: with the master switch off (its default) the
@@ -131,7 +158,12 @@ class HiCarSettingsScreenTest {
     }
 
     @Composable
-    private fun Sheet(curveEnabled: Boolean, section: SettingsSection) {
+    private fun Sheet(
+        curveEnabled: Boolean,
+        section: SettingsSection,
+        running: Boolean = true,
+        inSession: Boolean = true,
+    ) {
         HiCarSettingsScreen(
             // The loop above draws all seven panes, so one missing format string fails here rather
             // than on the car.
@@ -143,13 +175,13 @@ class HiCarSettingsScreenTest {
             onOverlay = {},
             edge = !curveEnabled,
             onEdge = {},
-            inSession = true,
+            inSession = inSession,
             onReapplyDisplay = {},
             speed = HiCarSpeedVolumeSettings(enabled = curveEnabled),
             onSpeed = {},
             speedStatus = HiCarSpeedStatus(
-                running = true,
-                source = HiCarSpeedStatus.Source.VEHICLE,
+                running = running,
+                source = if (running) HiCarSpeedStatus.Source.VEHICLE else HiCarSpeedStatus.Source.NONE,
                 speedKmh = 82.4,
                 gainDb = 5.4,
                 vehicleAvailable = true,

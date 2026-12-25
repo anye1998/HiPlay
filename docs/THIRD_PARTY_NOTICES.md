@@ -1,55 +1,34 @@
-# Credits and license notices
+# 第三方声明与许可
 
-## Receiver
+HiPlay 以 **GPL-3.0** 发布（全文见根目录 `LICENSE`）。它基于 shilapi 的
+[xcertplay](https://github.com/shilapi/xcertplay)，感谢上游作者与以下项目：
 
-DiPlay is a modified version of [xcertplay by shilapi](https://github.com/shilapi/xcertplay). The upstream receiver is licensed under GNU GPL version 3; the full text is in `LICENSE` and the original README is retained in `docs/UPSTREAM-README.md`.
+## 协议与实现参考
 
-Upstream credits [LIVI](https://github.com/f-io/LIVI) and [Showcase](https://github.com/amineross/showcase) for protocol research. Existing source comments and attribution are preserved.
+- [xcertplay](https://github.com/shilapi/xcertplay)（GPL-3.0）：本项目由它改造而来；上游 README
+  保留在 `docs/UPSTREAM-README.md`。
+- [huducat586/hicar-android-receiver](https://github.com/huducat586/hicar-android-receiver)（MIT）：
+  媒体键转发、多指触摸快照、画面档位等做法的来源。
+- [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)（GPL-3.0-only）：扫码配对格式、音频
+  分路、主动回连、用户态 NCM、有线协议对照等参考；`docs/OPENHC_COMPARISON.md` 逐项记录采纳与未采纳。
+- [LinkeZhang/OpenHC](https://github.com/LinkeZhang/OpenHC)：通话与音频处理方面的参考，用于对照
+  实际行为。
 
-## Home and settings UI
+## 原生认证引擎（`libhicarauth.so`）
 
-`common/src/main/java/com/shilapi/xcertplay/DiPlayActivity.kt` adapts the palette, visual arrangement and interface copy of the [DiAuto project](https://github.com/shihabal3amri/DiAuto). DiAuto's source is licensed under AGPL version 3. The UI file is marked AGPL-3.0-only; its license text is included in `docs/licenses/DiAuto-AGPL-3.0.txt`.
+构建时由 `scripts/fetch-hichain-sources.py` 按固定提交抓取、不随仓库提交：
 
-## CarPlay icon
+- OpenHarmony `security_deviceauth`（`deviceauth_lite`）与 `security_huks`（`huks_lite`）—
+  Apache-2.0
+- OpenHarmony `third_party_bounds_checking_function`（securec）— Apache-2.0
+- Mbed TLS 2.28.9 — Apache-2.0
+- cJSON 1.7.19 — MIT
 
-The unmodified icon was obtained from Apple's developer site at:
+## 运行依赖
 
-https://developer.apple.com/assets/elements/icons/carplay/carplay-96x96_2x.png
+- AndroidX / Jetpack Compose — Apache-2.0
+- Kotlin 标准库 — Apache-2.0
+- ZXing core（二维码）— Apache-2.0
 
-CarPlay and the CarPlay icon are Apple Inc. marks/assets. This asset is not covered by the project's open-source code license. Its use here does not imply Apple approval or certification.
-
-## Runtime dependencies
-
-- AndroidX and Jetpack Compose — Android Open Source Project; Apache License 2.0.
-- Kotlin standard library — JetBrains; Apache License 2.0.
-- Bouncy Castle 1.79 — The Legion of the Bouncy Castle Inc.; Bouncy Castle license (MIT-style).
-- JmDNS 3.6.3 — JmDNS contributors; Apache License 2.0.
-- SLF4J — QOS.ch; MIT license.
-
-Gradle dependency declarations and version catalog accompany the source. License files available in the resolved artifacts are included under `docs/licenses/dependencies/`.
-
-## Native call echo cancellation
-
-DiPlay vendors a subset of [SpeexDSP 1.2.1](https://github.com/xiph/speexdsp/tree/SpeexDSP-1.2.1) from Xiph.org Foundation and its contributors, including the acoustic echo canceller, preprocessor and FFT/filterbank support. It is compiled into `libspeex_echo.so` for the optional experimental **Call echo cancellation** feature.
-
-SpeexDSP uses a BSD-style three-clause license. The full copyright notices, redistribution conditions and disclaimer are retained in [the vendored COPYING file](../shared/src/main/jni/speexdsp/COPYING). Component source headers retain their additional notices, including KISS FFT's Mark Borgerding attribution. The [vendoring notes](../shared/src/main/jni/speexdsp/README.md) identify the source version and build configuration.
-
-## Software Opus microphone encoder
-
-DiPlay vendors [Concentus](https://github.com/lostromb/concentus), Logan Stromberg's pure-Java port of the Opus reference library from Xiph.Org Foundation, Skype Limited, Microsoft Corporation and other contributors. It encodes the CarPlay microphone on head units whose Android has no MediaCodec Opus encoder.
-
-Concentus uses the Opus BSD-style license. The full copyright notices, redistribution conditions and disclaimer are retained in [the vendored LICENSE file](../shared/src/main/java/org/concentus/LICENSE). The [vendoring notes](../shared/src/main/java/org/concentus/README.md) identify the source commit.
-
-## Experimental authentication data
-
-The public preview APK includes an accessory certificate/key pair recovered from public Carlinkit C2Air Allwinner V821 firmware during the owner's local investigation. These data are not newly generated Apple-issued credentials for DiPlay and are not relicensed as project source code. They are bundled in the preview APK to reproduce the offline experiment; continued acceptance and suitability for general distribution are unresolved. The source archive does not contain the private key, and the separate Android APK-signing key is never distributed.
-
-## Download website
-
-The static site layout, CSS and generator adapt DiAuto (AGPL-3.0). The AGPL license text is included with the source.
-
-## BYD HUD maneuver icons
-
-Required Notice: Copyright AndyShaman (https://github.com/AndyShaman/BYDMate)
-
-The maneuver PNGs under `shared/src/main/assets/byd-hud-icons` were imported from BYDMate. Its PolyForm Noncommercial 1.0.0 terms and required notice are included alongside the assets. These files are separate from the project code license; upstream describes them as donor assets and their original provenance is not independently established. The validated DiLink5.1 windshield path uses factory turn codes rather than these images.
+单元测试使用的 JUnit 4、Robolectric、Mockito 在测试配置中引入，不进入发行 APK。
+Apache-2.0 全文见 `docs/licenses/dependencies/Apache-2.0.txt`；MIT 许可随抓取的 cJSON 源码附带。

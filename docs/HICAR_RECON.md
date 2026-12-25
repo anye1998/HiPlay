@@ -107,8 +107,8 @@ channel / frequencyMHz / bssid / interfaceName / hostAddress / bandLabel / backe
   - `jni/speexdsp/`：Speex 回声消除（`speex_echo_jni.c`）
   - `jni/linux_i2c_jni.c`：i2c 通道（部分车机走 i2c 取车辆信号）
   - `jni/local_hotspot_radio.c`：读热点射频信息
-- 第三方依赖：BouncyCastle 1.79（SRP/曲线）、jmdns 3.6.3（Bonjour）、androidx work 2.12.0（后台任务）、
-  compose BOM 2026.02.01、appcompat 1.8.0、media3 1.11.1、zxing 3.5.3、robolectric 4.17（测试）
+- 第三方依赖：compose BOM 2026.02.01、AndroidX Core/Lifecycle/Activity、zxing 3.5.3；测试用 JUnit 4、
+  Robolectric 4.17、Mockito。1.1.2 已移除 BouncyCastle、jmdns、work-runtime、media3（全仓无引用）。
 - CI 现状：`.github/workflows/android.yml`（push main / PR / 手动），JDK 25，跑 `:shared:testDebugUnitTest` 等
   单元测试 + lint + `assembleDebug`，**没有 release 构建、没有 tag 发布、没有签名兜底**
 
