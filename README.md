@@ -196,7 +196,8 @@ release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTE
 - [音频：分路、声道与输出音量](docs/HICAR_AUDIO.md) · [麦克风上行：协议、格式与实测](docs/HICAR_MIC_RESEARCH.md)
 - [性能与占用：热路径审查](docs/PERFORMANCE.md) · [证据审计](docs/HICAR_EVIDENCE_AUDIT.md)
 - [在电脑上能测到什么（以及测不到什么）](docs/HICAR_REMOTE.md) · 远程调试脚本 `scripts/hicar-live.sh`
-- [从 OpenHC 借鉴了什么、明确不做什么](docs/OPENHC_COMPARISON.md) · [CarPlay 删除：边界与进度](docs/CARPLAY_REMOVAL.md)
+- [从 OpenHC 借鉴了什么、明确不做什么](docs/OPENHC_COMPARISON.md) · [参考实现逐模块对照](docs/HICAR_REFERENCE_MAP.md)
+- [CarPlay 删除：边界与进度](docs/CARPLAY_REMOVAL.md)
 - 发行说明：[1.1.3](docs/RELEASE-NOTES-1.1.3.md) · [1.1.2](docs/RELEASE-NOTES-1.1.2.md) · [1.1.0](docs/RELEASE-NOTES-1.1.0.md) · [1.0](docs/RELEASE-NOTES-1.0.md)
 - [变更日志](CHANGELOG.md) · [第三方声明](docs/THIRD_PARTY_NOTICES.md) · [隐私说明](docs/PRIVACY.md)
 

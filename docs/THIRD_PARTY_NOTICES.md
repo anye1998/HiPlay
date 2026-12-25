@@ -6,7 +6,7 @@ HiPlay 以 **GPL-3.0** 发布（全文见根目录 `LICENSE`）。它基于 shil
 ## 协议与实现参考
 
 - [xcertplay](https://github.com/shilapi/xcertplay)（GPL-3.0）：本项目由它改造而来；上游 README
-  保留在 `docs/UPSTREAM-README.md`。
+  保留在 `docs/UPSTREAM-README.md` 与 `docs/UPSTREAM-README.zh-CN.md`。
 - [huducat586/hicar-android-receiver](https://github.com/huducat586/hicar-android-receiver)（MIT）：
   媒体键转发、多指触摸快照、画面档位等做法的来源。
 - [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)（GPL-3.0-only）：扫码配对格式、音频

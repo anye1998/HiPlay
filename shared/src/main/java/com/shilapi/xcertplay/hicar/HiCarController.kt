@@ -224,7 +224,7 @@ class HiCarController(
      *
      * Only a Wi-Fi Direct group needs it: a local-only hotspot takes the unit's client down
      * altogether, and a wired session has no Wi-Fi in the path. Nothing happens without approved
-     * network ADB — see `docs/SMOOTH_WIRELESS.md` §5.
+     * network ADB — see `WifiScanPause` and `holdNetworkSearch` below.
      */
     private var scanPause: WifiScanPause? = null
     @Volatile private var services: HiCarRfcommServices? = null

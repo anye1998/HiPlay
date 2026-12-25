@@ -7,7 +7,7 @@
 这一版来自一次外部审核，合并前逐条核过代码与说法。审核自己的文字有六处与它带的代码不一致，已改：
 README/BUILD 声称 release 开了 R8（实际是故意关的）、BUILD 把 CMake 记在 `:shared`（应是 `:hicar-auth`）、
 `scripts/hicar-live.sh` 仍在拉 `Download/DiPlay`（导出目录已改名，取日志会一无所获）、
-`docs/LOCALIZATION.zh-TW.md` 描述了不存在的 `values-zh-rTW/` 与被删掉的资产、
+当时仓库里的 `docs/LOCALIZATION.zh-TW.md`（后已删除）描述了不存在的 `values-zh-rTW/` 与被删掉的资产、
 `docs/HICAR_MIGRATION.md` 说自定义 action 仍可用（实测在 API 29 上被签名权限拒绝）、
 清单注释暗示第三方门已关（`HiCarUsbAttachAlias` 仍可被任意 UID 显式启动）。
 
@@ -145,3 +145,4 @@ README/BUILD 声称 release 开了 R8（实际是故意关的）、BUILD 把 CMa
   状态，不在本轮范围。
 - `docs/BUILD.zh-TW.md`、`docs/COMPATIBILITY.md`、`docs/LOCALIZATION.zh-TW.md` 等历史文档仍留有
   CarPlay 时期的段落，本轮只重写了 `AGENTS.md`、`README.md`、`docs/BUILD.md` 与本文件。
+  （这些旧文档已在 2026-12-25 的 docs 清理中删除，见 CHANGELOG 1.1.4。）

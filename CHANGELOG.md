@@ -27,6 +27,11 @@ Details and the numbers: `docs/PERFORMANCE.md`.
   still printed a zero outside a session. It now uses the same two sentences as the card;
   `HiCarSettingsScreenTest.theSoundOverviewDrawsBothSilencesAndTheLiveLine` draws every running /
   in-session combination.
+- **Legacy docs removed.** 62 pre-1.0 CarPlay/DiPlay documents and assets were deleted: the 0.2.9-0.2.22
+  release notes, validation/compatibility/translated guides, old audit/review notes, legacy
+  screenshots and v1/v2 UI mockups. What remains in `docs/` is the current HiCar documentation,
+  the 1.0-1.1.3 release notes, `HICAR_REFERENCE_MAP.md`, `UPSTREAM-README*`, the v3 UI prototype,
+  the one screenshot the README shows and the Apache-2.0 license text. `CHANGELOG.md` keeps the 0.2.x entries as history with a note.
 - **README and linked docs refreshed** against 1.1.3: the screenshot now shows the speed page
   (curve, source card, probe), "当前版本 1.1.1" and "还未上车" claims from the 1.0 era are replaced
   with the 1.1.0 car-verified reverse dial and the 1.1.1–1.1.4 test-only list, and the install,
@@ -134,8 +139,8 @@ statements contradict the code it shipped with (listed at the end).
 Corrections made on top of the review, because its own text contradicted its code: `README.md` and
 `docs/BUILD.md` still said release builds run R8 (they do not — 1.1.2 keeps them unshrunk), `BUILD.md`
 credited CMake to `:shared` (it is `:hicar-auth`; `:shared` uses ndk-build), `scripts/hicar-live.sh`
-still pulled from `Download/DiPlay` after the folder was renamed, and `docs/LOCALIZATION.zh-TW.md`
-documented a `values-zh-rTW/` tree and a deleted asset that do not exist. The release notes'
+still pulled from `Download/DiPlay` after the folder was renamed, and the since-removed
+`docs/LOCALIZATION.zh-TW.md` documented a `values-zh-rTW/` tree and a deleted asset that do not exist. The release notes'
 `SurfaceTexture`/`waitFor`/`LocalOnlyHotspot` claims were verified against the API levels in this
 tree; the "45 lint errors" figure was not reproduced in full, but lint does go from red to green.
 
@@ -833,8 +838,8 @@ is already at 1. What is and is not verified, with dates and the log lines behin
   component, and `singleTask` + `onNewIntent` make the icon work mid-session.
 - README rewritten for the receiver, in Chinese only: what is verified on a car, what is only
   unit-tested, the requirement table, install and build steps, and the credits that the ports
-  require. The English and Traditional Chinese READMEs are gone; `docs/LOCALIZATION.zh-TW.md` still
-  covers the Traditional docs under `docs/`.
+  require. The English and Traditional Chinese READMEs are gone; the since-removed
+  `docs/LOCALIZATION.zh-TW.md` covered the Traditional docs under `docs/`.
 
 - Multi-touch: a touch packet now carries **every** finger down (up to ten), as a snapshot the phone
   diffs against the previous one. `ACTION_POINTER_DOWN`/`ACTION_POINTER_UP` go out as moves, only the
@@ -898,6 +903,10 @@ is already at 1. What is and is not verified, with dates and the log lines behin
 - Dark theme, new vector icon, `HiCar` label; the hotspot no longer depends on CarPlay types
   (`HotspotSecurity`, `HotspotFailureException` live in `network` now).
 
+> Historical note: the 0.2.x entries below belong to the CarPlay-era DiPlay app. Their detailed
+> release notes, validation, compatibility and translated documents were removed in the 2026-12-25
+> docs cleanup and are reachable through git history.
+
 # DiPlay 0.2.22 — 2026-10-28
 
 - Fix the two 0.2.21 regressions: connect wireless CarPlay over the car hotspot again on BYD DiLink 3.0/4.0 and other units where 0.2.21 took a mobile-data interface for the hotspot, and keep wireless music at the iPhone's speed from the first second instead of 1.5 % fast with stutter (#936, #950, #993, #1070, #1080).
@@ -907,7 +916,6 @@ is already at 1. What is and is not verified, with dates and the log lines behin
 - Fix two-finger gestures, stop the quick-menu swipe tapping CarPlay, coalesce drags behind a slow connection, show the saved CarPlay size and frame rate, and add the dashboard map on the Denza N9 and Lynk & Co 03, a full-screen DiLink 3.0 dashboard map and steadier cluster album art (#912, #922, #1134, #1032, #934, #1049, #843, #956, #1033).
 - Add Korean and Turkish, and options that are off by default: keep CarPlay in the launcher card, navigation prompts that ask for audio focus, calls at the call's own rate and an interface for Existing Wi-Fi; send ECARX wheel speed and gear; accept lane guidance; and harden DiPlay against oversized or forged input from other devices and apps (#1105, #999, #1052, #1051, #898, #1113, #1089, #1028, #1122, #1123, #1125–#1129, #1131–#1144).
 
-See [0.2.22 release notes](docs/RELEASE-NOTES-0.2.22.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.21 — 2026-10-17
 
@@ -918,7 +926,6 @@ See [0.2.22 release notes](docs/RELEASE-NOTES-0.2.22.md) for contribution links 
 - Install on Android 7.0, add Italian, and add options that are off by default: temporary system bars, black rounded corners, a play/pause wheel key, double press for Siri, car hotspot import, a home-screen bubble, the car's own music rhythm and music data for it (#847, #863, #818, #811, #823, #813, #769, #844, #695, #908).
 - Record more in the diagnostic report: DiPlay's own frames in the crash record, the USB devices Android lists while waiting for the iPhone, a wheel-speed line each minute, and the USB network traffic when the iPhone never opens CarPlay; note screenshots under screen turning (#827, #830, #862, #907, #864).
 
-See [0.2.21 release notes](docs/RELEASE-NOTES-0.2.21.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.20 — 2026-10-15
 
@@ -929,7 +936,6 @@ See [0.2.21 release notes](docs/RELEASE-NOTES-0.2.21.md) for contribution links 
 - Find the dashboard cluster on controller 13 and 17 firmware and the Leopard 5 Ultra, hide the DiLink 4 cluster routes on DiLink 3, fall back from HEVC to H.264 without a hardware decoder, show CarPlay with FFmpeg-backed decoders, and group the settings menu inside CarPlay by goal (#714, #734, #707, #710).
 - Record DiPlay's last crash, the wheel and media keys it received, the car Bluetooth pause, app-call vocoder info, music rebuffers and the USB devices listed while waiting for a CH341 adapter in the diagnostic report (#700, #702, #788, #740, #759, #793).
 
-See [0.2.20 release notes](docs/RELEASE-NOTES-0.2.20.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.19 — 2026-10-12
 
@@ -940,7 +946,6 @@ See [0.2.20 release notes](docs/RELEASE-NOTES-0.2.20.md) for contribution links 
 - Download the diagnostic report on a phone by QR code or a typed address and code, keep the phone page answering behind idle connections, show connection recovery tips and a Bluetooth-off message, and fix wireless CarPlay on MIUI 13 (#686, #687, #685, #677, #679, #673).
 - Set BYD navigation audio defaults on a first setup, add an optional album-artwork card on the dashboard map, record why the car hotspot could not be started, and fall back to the default Bluetooth adapter (#656, #660, #667, #641).
 
-See [0.2.19 release notes](docs/RELEASE-NOTES-0.2.19.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.18 — 2026-10-11
 
@@ -951,7 +956,6 @@ See [0.2.19 release notes](docs/RELEASE-NOTES-0.2.19.md) for contribution links 
 - Settings backup and restore from a phone, an installer choice for updates, and About inside Settings (#598, #593, #597).
 - Experimental, off-by-default options: Harman full screen with 32-bit x86 libraries, square corners, clearer navigation voice over USB, MediaTek low-latency decoding, a media-key audio focus opt-out, car phone audio for calls, a cluster speedometer and FCE cluster guidance (#613, #596, #622, #608, #615, #595, #607, #599).
 
-See [0.2.18 release notes](docs/RELEASE-NOTES-0.2.18.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.17 — 2026-10-10
 
@@ -962,7 +966,6 @@ See [0.2.18 release notes](docs/RELEASE-NOTES-0.2.18.md) for contribution links 
 - Check daily for updates with an Update available notice, recognize the DiLink generation from the controller version, and save Android 9 reports to Download/DiPlay (#488, #531, #541).
 - Add album-cover ambient lighting and fix saving ambient settings on hotfix firmware; add experimental BYD call popup hiding and external controller keys (#537, #550, #539, #549).
 
-See [0.2.17 release notes](docs/RELEASE-NOTES-0.2.17.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.16 — 2026-10-09
 
@@ -974,7 +977,6 @@ See [0.2.17 release notes](docs/RELEASE-NOTES-0.2.17.md) for contribution links 
 - Place the dashboard car marker with 1% sliders, give the small-window turn card its own placement, theme the cluster waiting screen, show the full DiLink 3 arrival time, declare initial appearance and add side-panel resizing (#494, #493, #481, #458, #346, #480).
 - Add experimental, off-by-default car Bluetooth pause, music-following ambient lighting, navigation wheel volume and a Platform 21 instrument route; refine call echo alignment, buffered-audio pacing and audio diagnostics (#307, #345, #344, #348, #421, #484, #499).
 
-See [0.2.16 release notes](docs/RELEASE-NOTES-0.2.16.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.15 — 2026-10-08
 
@@ -986,7 +988,6 @@ See [0.2.16 release notes](docs/RELEASE-NOTES-0.2.16.md) for contribution links 
 - Correct square-canvas physical dimensions, refine turn-card placement to 1% steps and add optional small-window marker layouts with experimental Auto following (#404, #440, #438).
 - Add explicit experimental ADB boot-start repair and correct Ukrainian wording (#441, #399).
 
-See [0.2.15 release notes](docs/RELEASE-NOTES-0.2.15.md) for contribution links and limits, and [validation](docs/VALIDATION.md) for checks. Full-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.14 — 2026-10-07
 
@@ -1002,7 +1003,6 @@ See [0.2.15 release notes](docs/RELEASE-NOTES-0.2.15.md) for contribution links 
 - Repair BYD call-watcher/audio-status behavior and add opt-in, default-off experimental software call echo cancellation and voice filtering (#370).
 - Preserve artwork proportions, correct system-bar-aware split/rotation geometry and recognize the specifically observed 1280×480 DiLink 3 cluster surface (#375, #389, #388).
 
-See [0.2.14 release notes](docs/RELEASE-NOTES-0.2.14.md) for all 20 contribution links, credits and limitations. Android 9/API 28 remains required. See [validation](docs/VALIDATION.md) for measured checks; complete-release vehicle acceptance is not claimed.
 
 # DiPlay 0.2.13 — 2026-10-06
 
@@ -1024,7 +1024,6 @@ See [0.2.14 release notes](docs/RELEASE-NOTES-0.2.14.md) for all 20 contribution
 - Add Traditional Chinese (Taiwan) as the seventh app language, preserve explicit script selection and correct Simplified Chinese hotspot wording (#314, #286). The release website also gains a Traditional Chinese edition.
 - Retain the multilingual website groundwork, add the smooth-wireless guide and make buffered-ownership tests deterministic without runtime/API changes (#240, #310, #312).
 
-See [0.2.13 release notes](docs/RELEASE-NOTES-0.2.13.md) for all 35 contribution links, credits, experimental settings, compatibility limits and diagnostic export steps. Final exact-release validation is recorded in [VALIDATION](docs/VALIDATION.md). This remains a public preview; no fresh complete-release vehicle test is claimed.
 
 # DiPlay 0.2.12 — 2026-10-04
 
@@ -1043,7 +1042,6 @@ See [0.2.13 release notes](docs/RELEASE-NOTES-0.2.13.md) for all 35 contribution
 - Add a five-second dashboard-song-on-change window with timer invalidation, and retain album art while the next transfer is pending (#215, #228).
 - Export reports through Downloads, document picker, app-external or private fallback storage, with explicit View/Share actions (#185, #219).
 
-See [0.2.12 release notes](docs/RELEASE-NOTES-0.2.12.md) for the complete corrections, hardware evidence and issue-reporting steps. This remains a public preview; no fresh end-to-end vehicle test of the complete repaired release is claimed.
 
 # DiPlay 0.2.11 — 2026-10-03
 
@@ -1058,7 +1056,6 @@ See [0.2.12 release notes](docs/RELEASE-NOTES-0.2.12.md) for the complete correc
 - Correct Android 9 audio API use, release failed codecs, reconnect with settled geometry/readiness, and require own-app VPN scope (#168 and local corrections).
 - Add one guarded Auto-mode API 29 P2P recovery for the exact reported pre-create Builder error, plus bounded wireless/media/theme/own-app-exit diagnostics without payload recording or automatic uploads.
 
-See [0.2.11 release notes](docs/RELEASE-NOTES-0.2.11.md) for requirements, device-test limits and fresh-report guidance. Preferred channel selection does not establish stutter as fixed; Qin Plus, Siri, iOS 15 and day/night reports remain under investigation. Android 9 is still the minimum; Wi-Fi Direct needs Android 10+.
 
 # DiPlay 0.2.10 — 2026-10-03
 
@@ -1073,7 +1070,6 @@ See [0.2.11 release notes](docs/RELEASE-NOTES-0.2.11.md) for requirements, devic
 - Extend Ukrainian translations, including the new map-mirror setting (#128 and release localization).
 - Add bounded anonymous Bluetooth/USB/boot and microphone capture/encode/send diagnostics to exported reports; omit audio and packet contents.
 
-See [0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md) for contributor credits, requirements and validation limits. Android 9 remains the minimum supported version.
 
 # DiPlay 0.2.9 — 2026-10-02
 
@@ -1091,7 +1087,6 @@ See [0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md) for contributor credits
 - Thanks to @lpcheng1208 for PRs [#71](https://github.com/shihabal3amri/DiPlay/pull/71), [#88](https://github.com/shihabal3amri/DiPlay/pull/88), and [#89](https://github.com/shihabal3amri/DiPlay/pull/89).
 - Thanks to @romanchukg-cloud for PRs [#93](https://github.com/shihabal3amri/DiPlay/pull/93), [#101](https://github.com/shihabal3amri/DiPlay/pull/101), [#105](https://github.com/shihabal3amri/DiPlay/pull/105), [#106](https://github.com/shihabal3amri/DiPlay/pull/106), [#107](https://github.com/shihabal3amri/DiPlay/pull/107), [#108](https://github.com/shihabal3amri/DiPlay/pull/108), and [#109](https://github.com/shihabal3amri/DiPlay/pull/109).
 
-See [0.2.9 release notes](docs/RELEASE-NOTES-0.2.9.md) for the merged changes and validation limits.
 
 # DiPlay 0.2.8 — 2026-09-30
 
