@@ -10,8 +10,8 @@ HiPlay 是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安卓车�
 
 ## 现状
 
-**最新发行版是 1.1.3（2026-12-14，[发行说明](docs/RELEASE-NOTES-1.1.3.md)）；`main` 上另有 1.1.4
-的未发布改动（媒体热路径减少分配与拷贝，见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)），还没有
+**最新发行版是 1.1.4（2027-01-01，[发行说明](docs/RELEASE-NOTES-1.1.4.md)）：媒体热路径减少分配与
+拷贝（见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)），并修正声音总览页的空闲文案。1.1.4 还没有
 实车验证。** 下面把「在实车上验证过的」和「只在单测/编译里跑过的」分开写，每条都有日志或提交可查。
 
 - **有线和无线两条链路都已在实车上端到端跑通**（比亚迪宋 Plus，Android 10 + Mate 80 Pro Max）：
@@ -39,11 +39,13 @@ HiPlay 是一个 **HiCar 接收端**：让一台没有前装 HiCar 的安卓车�
   - 1.1.3 的「试读一次」车速探测、状态卡空闲文案、`等待轮速` 后面的 adb 结论，只有逻辑/文案单测，
     没有实车记录；
   - 1.1.4 的媒体路径减少分配/拷贝，数字来自桌面 JVM 微测和代码结构，没有车机 CPU/GC 数据；
+    声音总览页的空闲文案在模拟器上看过，会话里那句只有绘制单测；1.1.4 整个版本还没有上车；
   - 方向盘/媒体键转发、多指触控、清晰度/帧率档位的观感、随速增益的**听感**（12-08 只看到增益从
     `0 dB` 算到 `+4.6 dB`，听不听得出来没人验）、**输出音量**（1.0 才加，实车上还没拖过滑杆）。
 - **历史**：1.0 是第一个在真车上走完整条路的版本（12-05，那时只验过有线）；1.0.1–1.0.3 的声音/
   拔线/回连修复并入 1.1.0；1.1.1 补上有线自动恢复；1.1.2 来自一次外部审查（逐条对照代码后吸收）；
-  1.1.3 补车速探测并让发行包改用 `release` 变体。更早的 0.2.x 记录在 [CHANGELOG.md](CHANGELOG.md)。
+  1.1.3 补车速探测并让发行包改用 `release` 变体；1.1.4 减少媒体路径的分配与拷贝、修正声音总览页
+  摘要，并清掉 `docs/` 里 pre-1.0 的旧文档。更早的 0.2.x 记录在 [CHANGELOG.md](CHANGELOG.md)。
 - **HUD 与仪表盘输出没有实现。** 它们属于 CarPlay 时期的功能，随那套代码一起删除了。
 
 ## 它能做什么
@@ -198,7 +200,7 @@ release 构建**不做** R8 压缩（原因与验证边界见 `docs/RELEASE-NOTE
 - [在电脑上能测到什么（以及测不到什么）](docs/HICAR_REMOTE.md) · 远程调试脚本 `scripts/hicar-live.sh`
 - [从 OpenHC 借鉴了什么、明确不做什么](docs/OPENHC_COMPARISON.md) · [参考实现逐模块对照](docs/HICAR_REFERENCE_MAP.md)
 - [CarPlay 删除：边界与进度](docs/CARPLAY_REMOVAL.md)
-- 发行说明：[1.1.3](docs/RELEASE-NOTES-1.1.3.md) · [1.1.2](docs/RELEASE-NOTES-1.1.2.md) · [1.1.0](docs/RELEASE-NOTES-1.1.0.md) · [1.0](docs/RELEASE-NOTES-1.0.md)
+- 发行说明：[1.1.4](docs/RELEASE-NOTES-1.1.4.md) · [1.1.3](docs/RELEASE-NOTES-1.1.3.md) · [1.1.2](docs/RELEASE-NOTES-1.1.2.md) · [1.1.0](docs/RELEASE-NOTES-1.1.0.md) · [1.0](docs/RELEASE-NOTES-1.0.md)
 - [变更日志](CHANGELOG.md) · [第三方声明](docs/THIRD_PARTY_NOTICES.md) · [隐私说明](docs/PRIVACY.md)
 
 ## 来源与许可

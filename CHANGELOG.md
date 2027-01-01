@@ -39,8 +39,8 @@ Details and the numbers: `docs/PERFORMANCE.md`.
 
 What was deliberately left alone (BLE advertising mode, socket timeouts, control-channel framing,
 microphone packetizer) and why is in `docs/PERFORMANCE.md`, "刻意没有改的". Not yet run in a car.
-465 unit tests (shared 420, common 45). Version 1.1.4 / 79 — built locally for car testing, not
-published as a GitHub release yet.
+465 unit tests (shared 420, common 45). Version 1.1.4 / 79, released 2027-01-01 as
+`hiplay-1.1.4.apk` (no car run yet).
 
 # 1.1.3 — the speed card stops lying, and a probe that works parked
 
